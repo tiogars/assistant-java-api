@@ -3,6 +3,7 @@ package fr.tiogars.domaintemplate.config;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -35,7 +36,7 @@ import fr.tiogars.domaintemplate.domains.auth.services.TemplateUserDetailsServic
 import tools.jackson.databind.ObjectMapper;
 
 @WebMvcTest({AuthLoginController.class, AuthMeController.class})
-@Import({SecurityConfiguration.class, ConfiguredAccountService.class, TemplateUserDetailsService.class,
+@Import({SecurityConfiguration.class, ApiCorsConfiguration.class, ConfiguredAccountService.class, TemplateUserDetailsService.class,
         LoginAttemptLimiter.class, SessionAuthenticationTest.AccountConfiguration.class})
 class SessionAuthenticationTest {
 
@@ -143,6 +144,18 @@ class SessionAuthenticationTest {
             login("configured-owner", "invalid", 401);
         }
         login("configured-owner", "only-this-password", 429);
+    }
+
+    @Test
+    void securityErrorsCarryCorsHeadersForTrustedOrigin() throws Exception {
+        mvc.perform(get("/api/v1/me").header("Origin", "http://localhost:5173"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"))
+                .andExpect(header().string("Access-Control-Allow-Credentials", "true"));
+        mvc.perform(post("/api/v1/auth/login").header("Origin", "http://localhost:5173")
+                .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://localhost:5173"));
     }
 
     @Test

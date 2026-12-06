@@ -9,60 +9,15 @@ PostgreSQL et accès limité au compte défini par l'exploitant.
 
 ## Démarrer avec l'image GitHub
 
-Prérequis : Docker Engine et Docker Compose v2. Aucune compilation Java locale
-n'est nécessaire.
+L'image `ghcr.io/tiogars/assistant-java-api` se déploie avec Docker Compose et
+PostgreSQL. Le paramétrage Docker (`docker-compose.yml`, `.env.example`,
+commandes d'exploitation et de sauvegarde) est isolé dans le dépôt privé
+[`assistant-docker`](https://github.com/tiogars/assistant-docker).
 
-```powershell
-Copy-Item .env.example .env
-```
-
-Renseigner dans `.env` :
-
-| Variable                     | Usage                                                                    |
-| ---------------------------- | ------------------------------------------------------------------------ |
-| `APP_ADMIN_USERNAME`         | Identifiant unique autorisé                                              |
-| `APP_ADMIN_PASSWORD`         | Mot de passe fort, propre à cette application                            |
-| `POSTGRES_PASSWORD`          | Mot de passe distinct pour PostgreSQL                                    |
-| `APP_JWT_SECRET`             | Secret aléatoire d'au moins 32 octets pour curseurs, liens et routes historiques |
-| `ASSISTANT_API_IMAGE`        | Image GHCR ; préférer un tag `sha-…` ou un digest pour figer une version |
-| `APP_SECURITY_SECURE_COOKIE` | `false` uniquement pour HTTP local ; `true` derrière HTTPS               |
-| `APP_CORS_ALLOWED_ORIGINS`   | Origines exactes autorisées ; jamais `*`                                 |
-
-Pour générer un secret, sans le placer dans l'historique du terminal :
-
-```powershell
-[Convert]::ToBase64String([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(48))
-```
-
-Le fichier `.env` est ignoré par Git et exclu de l'image. Ne pas partager ses
-valeurs. Il n'existe pas de compte ni de mot de passe implicite.
-
-Si le paquet GHCR est privé, authentifier Docker avec un jeton disposant de
-`read:packages`, conservé par votre gestionnaire de secrets :
-
-```powershell
-$env:GHCR_TOKEN | docker login ghcr.io -u VOTRE_IDENTIFIANT --password-stdin
-docker compose pull
-docker compose up -d
-docker compose ps
-curl.exe --fail http://127.0.0.1:8080/actuator/health
-```
-
-Le service API est lié à l'interface locale, pas au réseau public. PostgreSQL
-n'expose aucun port hôte. Le volume `postgres-data` conserve les informations
-entre redémarrages ; `docker compose down` ne l'efface pas. **Ne pas utiliser
-`docker compose down -v` pour une mise à jour.**
-
-```powershell
-docker compose logs --tail 100 api
-docker compose pull api
-docker compose up -d api
-docker compose down
-```
-
-Un changement de `POSTGRES_PASSWORD` dans `.env` ne modifie pas le mot de passe
-d'une base déjà initialisée : effectuer sa rotation dans PostgreSQL, puis
-recréer l'API avec la nouvelle valeur.
+Le serveur exige `APP_ADMIN_USERNAME`, `APP_ADMIN_PASSWORD`, `APP_JWT_SECRET`
+et `SPRING_DATASOURCE_PASSWORD`, sans valeur par défaut. Un fichier `.env` local
+reste utilisable pour le lancement depuis VS Code ; il est ignoré par Git et
+exclu de l'image.
 
 ## Brancher l'interface
 
@@ -314,16 +269,8 @@ configuration locale ne publie pas automatiquement une image.
 
 ## Sauvegarde et sécurité d'exploitation
 
-Avant une mise à jour, sauvegarder PostgreSQL avec `pg_dump` vers un fichier
-binaire du conteneur, puis le copier, pour éviter toute altération par les
-redirections texte PowerShell :
-
-```powershell
-docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc -f /tmp/assistant.dump'
-docker compose cp postgres:/tmp/assistant.dump .\assistant.dump
-docker compose exec -T postgres rm /tmp/assistant.dump
-```
-
+Avant une mise à jour, sauvegarder PostgreSQL avec `pg_dump` (procédure Compose
+dans [`assistant-docker`](https://github.com/tiogars/assistant-docker)).
 Conserver la sauvegarde chiffrée hors machine et tester sa restauration dans un
 projet Compose isolé. Une sauvegarde contient des données privées : ne pas la
 committer. Le schéma métier est migré par Flyway ; les anciennes tables utilisent

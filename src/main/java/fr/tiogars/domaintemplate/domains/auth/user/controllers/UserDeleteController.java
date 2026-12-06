@@ -22,7 +22,7 @@ public class UserDeleteController {
     }
 
     @Operation(summary = "Delete a user account")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @DeleteMapping("/api/v1/auth/users/{id}")
     ResponseEntity<Void> deleteUser(@PathVariable Long id) {
         return service.delete(id) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();

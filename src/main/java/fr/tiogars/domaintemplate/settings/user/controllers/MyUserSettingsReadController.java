@@ -24,7 +24,7 @@ public class MyUserSettingsReadController {
     }
 
     @Operation(summary = "Read the settings of the authenticated account")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @GetMapping("/api/v1/settings/user/me")
     ResponseEntity<UserSettings> readMyUserSettings(Principal principal) {
         return service.findByUsername(principal.getName())

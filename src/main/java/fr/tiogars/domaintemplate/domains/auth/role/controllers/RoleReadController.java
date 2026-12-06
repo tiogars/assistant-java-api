@@ -23,7 +23,7 @@ public class RoleReadController {
     }
 
     @Operation(summary = "Read a role")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @GetMapping("/api/v1/auth/roles/{id}")
     ResponseEntity<Role> readRole(@PathVariable Long id) {
         return service.findById(id)

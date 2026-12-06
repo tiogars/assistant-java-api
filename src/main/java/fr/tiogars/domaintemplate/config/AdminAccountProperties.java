@@ -5,7 +5,7 @@ import org.springframework.validation.annotation.Validated;
 
 import jakarta.validation.constraints.NotBlank;
 
-/** Initial administrator account settings. */
+/** Explicitly configured credentials for the only account allowed to authenticate. */
 @Validated
 @ConfigurationProperties(prefix = "app.admin")
 public record AdminAccountProperties(

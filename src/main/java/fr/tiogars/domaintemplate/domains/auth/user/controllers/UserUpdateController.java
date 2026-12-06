@@ -26,7 +26,7 @@ public class UserUpdateController {
     }
 
     @Operation(summary = "Update a user account")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PutMapping("/api/v1/auth/users/{id}")
     ResponseEntity<User> updateUser(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest request) {
         return service.update(id, request)

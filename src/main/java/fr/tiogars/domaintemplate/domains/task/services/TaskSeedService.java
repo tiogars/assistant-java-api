@@ -47,22 +47,9 @@ public class TaskSeedService {
             if (references != null) {
                 references.apply(entity, request.tagIds(), request.nomenclatureId());
             }
-            storedTemplates.add(toRecord(repository.saveAndFlush(entity)));
+            storedTemplates.add(TaskMapping.toRecord(repository.saveAndFlush(entity)));
         }
         return storedTemplates;
     }
 
-    private static Task toRecord(TaskEntity entity) {
-        return new Task(
-                entity.getId(),
-                entity.getCode(),
-                entity.getLabel(),
-                entity.getDescription(),
-                entity.getCreatedDate(),
-                entity.getLastModifiedDate(),
-                entity.getCreatedBy(),
-                entity.getLastModifiedBy(),
-                entity.getStatus(), entity.getPriority(), entity.getDueDate(), entity.getAssignedTo(),
-                entity.getTagIds(), entity.getNomenclatureId());
-    }
 }

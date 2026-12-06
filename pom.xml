@@ -13,8 +13,8 @@
 
     <groupId>fr.tiogars.template</groupId>
     <artifactId>template-api</artifactId>
-    <name>Template API</name>
-    <description>Java API template.</description>
+    <name>Assistant API</name>
+    <description>Authenticated PostgreSQL API for Assistant.</description>
 
     <properties>
         <java.version>25</java.version>
@@ -30,14 +30,10 @@
         <springdoc.version>3.2.1</springdoc.version>
         <jjwt.version>0.12.6</jjwt.version>
         <okhttp.version>4.12.0</okhttp.version>
+        <spring-ai.version>2.1.0</spring-ai.version>
     </properties>
 
     <dependencies>
-        <dependency>
-            <groupId>fr.tiogars</groupId>
-            <artifactId>core</artifactId>
-            <version>1.0.0</version>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-validation</artifactId>
@@ -57,6 +53,19 @@
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-security</artifactId>
+        </dependency>
+        
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-session-jdbc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-database-postgresql</artifactId>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
@@ -112,18 +121,8 @@
         </dependency>
     </dependencies>
 
-    <repositories>
-        <!-- GitHub Packages registry hosting the fr.tiogars:core library.
-             Requires a token with the read:packages scope, provided by the
-             GITHUB_TOKEN environment variable via ~/.m2/settings.xml. -->
-        <repository>
-            <id>github</id>
-            <name>GitHub Packages - tiogars/core-java</name>
-            <url>https://maven.pkg.github.com/tiogars/core-java</url>
-        </repository>
-    </repositories>
-
     <build>
+        <finalName>app</finalName>
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>

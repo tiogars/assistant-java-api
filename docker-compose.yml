@@ -1,0 +1,47 @@
+services:
+  api:
+    image: ${ASSISTANT_API_IMAGE:-ghcr.io/tiogars/assistant-java-api:latest}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
+    environment:
+      APP_ADMIN_USERNAME: ${APP_ADMIN_USERNAME:?Set APP_ADMIN_USERNAME in .env}
+      APP_ADMIN_PASSWORD: ${APP_ADMIN_PASSWORD:?Set APP_ADMIN_PASSWORD in .env}
+      APP_JWT_SECRET: ${APP_JWT_SECRET:?Set APP_JWT_SECRET in .env}
+      APP_SECURITY_SECURE_COOKIE: ${APP_SECURITY_SECURE_COOKIE:-false}
+      APP_CORS_ALLOWED_ORIGINS: ${APP_CORS_ALLOWED_ORIGINS:-http://localhost:5173}
+      APP_PUBLIC_BASE_URL: ${APP_PUBLIC_BASE_URL:-http://localhost:8080}
+      APP_AI_BASE_URL: ${APP_AI_BASE_URL:-}
+      APP_AI_API_KEY: ${APP_AI_API_KEY:-}
+      APP_AI_MODEL: ${APP_AI_MODEL:-}
+      APP_AI_TRANSCRIPTION_MODEL: ${APP_AI_TRANSCRIPTION_MODEL:-}
+      APP_AI_TIMEOUT_SECONDS: ${APP_AI_TIMEOUT_SECONDS:-120}
+      APP_AI_POLICY_VERSION: ${APP_AI_POLICY_VERSION:-2026-01}
+      APP_WORKERS_ENABLED: ${APP_WORKERS_ENABLED:-true}
+      APP_WORKERS_POLL_MILLIS: ${APP_WORKERS_POLL_MILLIS:-1000}
+      APP_WORKERS_SCHEDULER_MILLIS: ${APP_WORKERS_SCHEDULER_MILLIS:-30000}
+      APP_WORKERS_RETENTION_MILLIS: ${APP_WORKERS_RETENTION_MILLIS:-3600000}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-assistant}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-assistant}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+  postgres:
+    image: postgres:17.10
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-assistant}
+      POSTGRES_USER: ${POSTGRES_USER:-assistant}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+volumes:
+  postgres-data:

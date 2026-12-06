@@ -22,7 +22,7 @@ public class RoleDeleteController {
     }
 
     @Operation(summary = "Delete a role")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @DeleteMapping("/api/v1/auth/roles/{id}")
     ResponseEntity<Void> deleteRole(@PathVariable Long id) {
         return service.delete(id) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();

@@ -26,7 +26,7 @@ public class RoleUpdateController {
     }
 
     @Operation(summary = "Update a role")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PutMapping("/api/v1/auth/roles/{id}")
     ResponseEntity<Role> updateRole(@PathVariable Long id, @Valid @RequestBody UpdateRoleRequest request) {
         return service.update(id, request)

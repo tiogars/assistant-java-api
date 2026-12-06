@@ -7,3 +7,21 @@ app:
     expiration-seconds: 3600
   cors:
     allowed-origins: http://localhost:5173
+  workers:
+    enabled: false
+    poll-millis: 1000
+    scheduler-millis: 30000
+    retention-millis: 3600000
+
+spring:
+  datasource:
+    hikari:
+      connection-init-sql: SET search_path TO public, assistant
+  flyway:
+    schemas: assistant
+    default-schema: assistant
+    create-schemas: true
+  jpa:
+    properties:
+      hibernate:
+        default_schema: public

@@ -23,7 +23,7 @@ public class UserReadController {
     }
 
     @Operation(summary = "Read a user account")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @GetMapping("/api/v1/auth/users/{id}")
     ResponseEntity<User> readUser(@PathVariable Long id) {
         return service.findById(id)

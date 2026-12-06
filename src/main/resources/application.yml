@@ -1,12 +1,28 @@
 app:
   admin:
-    username: ${APP_ADMIN_USERNAME:admin}
-    password: ${APP_ADMIN_PASSWORD:admin}
+    username: ${APP_ADMIN_USERNAME}
+    password: ${APP_ADMIN_PASSWORD}
+  security:
+    secure-cookie: ${APP_SECURITY_SECURE_COOKIE:true}
   jwt:
     secret: ${APP_JWT_SECRET}
     expiration-seconds: ${APP_JWT_EXPIRATION_SECONDS:3600}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:7357,http://127.0.0.1:7357}
+  public-base-url: ${APP_PUBLIC_BASE_URL:http://localhost:8080}
+  ai:
+    # OpenAI-compatible provider. Empty base URL = AI disabled (503 DEPENDENCY_UNAVAILABLE), never simulated.
+    base-url: ${APP_AI_BASE_URL:}
+    api-key: ${APP_AI_API_KEY:}
+    model: ${APP_AI_MODEL:}
+    transcription-model: ${APP_AI_TRANSCRIPTION_MODEL:}
+    timeout-seconds: ${APP_AI_TIMEOUT_SECONDS:120}
+    policy-version: ${APP_AI_POLICY_VERSION:2026-01}
+  workers:
+    enabled: ${APP_WORKERS_ENABLED:true}
+    poll-millis: ${APP_WORKERS_POLL_MILLIS:1000}
+    scheduler-millis: ${APP_WORKERS_SCHEDULER_MILLIS:30000}
+    retention-millis: ${APP_WORKERS_RETENTION_MILLIS:3600000}
 
 server:
   port: 8080
@@ -14,15 +30,32 @@ server:
 
 spring:
   application:
-    name: domaintemplate-api
+    name: assistant-api
   datasource:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/stored_data_domains}
     username: ${SPRING_DATASOURCE_USERNAME:stored_data_domains}
-    password: ${SPRING_DATASOURCE_PASSWORD:stored_data_domains}
+    password: ${SPRING_DATASOURCE_PASSWORD}
+    hikari:
+      # Per-resource API tables live in schema "assistant"; legacy JPA tables stay in "public".
+      connection-init-sql: SET search_path TO public, assistant
+  flyway:
+    schemas: assistant
+    default-schema: assistant
+    create-schemas: true
+  servlet:
+    multipart:
+      enabled: false
   jpa:
     hibernate:
       ddl-auto: update
+    properties:
+      hibernate:
+        default_schema: public
     open-in-view: false
+  session:
+    timeout: 12h
+    jdbc:
+      initialize-schema: always
 
 springdoc:
   swagger-ui:

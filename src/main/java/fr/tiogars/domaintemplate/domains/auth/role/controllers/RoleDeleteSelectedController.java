@@ -24,7 +24,7 @@ public class RoleDeleteSelectedController {
     }
 
     @Operation(summary = "Delete selected roles", description = "System roles and unknown identifiers are reported as skipped.")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PostMapping("/api/v1/auth/roles/delete-selected")
     DeleteSelectedResponse deleteSelectedRoles(@Valid @RequestBody DeleteSelectedRequest request) {
         return service.deleteSelected(request.ids());

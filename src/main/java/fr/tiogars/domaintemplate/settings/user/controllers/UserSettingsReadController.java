@@ -23,7 +23,7 @@ public class UserSettingsReadController {
     }
 
     @Operation(summary = "Read the settings of a user account holding the USER role")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @GetMapping("/api/v1/settings/user/users/{userId}")
     ResponseEntity<UserSettings> readUserSettings(@PathVariable Long userId) {
         return service.findByUserId(userId)

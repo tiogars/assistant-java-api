@@ -1,2 +1,9 @@
-*
-!target/app.jar
+.git
+.github
+.vscode
+target
+.env
+.env.*
+!.env.example
+README.md
+*.dump

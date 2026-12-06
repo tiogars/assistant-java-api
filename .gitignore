@@ -1,2 +1,6 @@
 # Ignore the build output directory
 target/
+.env
+.env.*
+!.env.example
+*.dump

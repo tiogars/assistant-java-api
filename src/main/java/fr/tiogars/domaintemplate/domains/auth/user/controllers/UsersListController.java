@@ -23,7 +23,7 @@ public class UsersListController {
     }
 
     @Operation(summary = "List user accounts")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @GetMapping("/api/v1/auth/users")
     List<User> listUsers() {
         return service.findAll();

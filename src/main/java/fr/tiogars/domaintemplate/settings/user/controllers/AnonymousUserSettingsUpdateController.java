@@ -24,7 +24,7 @@ public class AnonymousUserSettingsUpdateController {
     }
 
     @Operation(summary = "Update the settings applied to anonymous visitors")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PutMapping("/api/v1/settings/user/anonymous")
     UserSettings updateAnonymousUserSettings(@Valid @RequestBody UpdateUserSettingsRequest request) {
         return service.updateAnonymous(request);

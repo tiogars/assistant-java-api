@@ -24,7 +24,7 @@ public class UserDeleteSelectedController {
     }
 
     @Operation(summary = "Delete selected users", description = "Unknown identifiers are reported as skipped.")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PostMapping("/api/v1/auth/users/delete-selected")
     DeleteSelectedResponse deleteSelectedUsers(@Valid @RequestBody DeleteSelectedRequest request) {
         return service.deleteSelected(request.ids());

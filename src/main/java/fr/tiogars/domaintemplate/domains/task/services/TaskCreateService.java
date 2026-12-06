@@ -7,7 +7,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import fr.tiogars.core.creation.services.CreationService;
 import fr.tiogars.domaintemplate.domains.task.entities.TaskEntity;
 import fr.tiogars.domaintemplate.domains.task.models.CreateTaskRequest;
 import fr.tiogars.domaintemplate.domains.task.models.Task;
@@ -16,17 +15,10 @@ import fr.tiogars.domaintemplate.domains.task.repositories.TaskRepository;
 /**
  * Creates Tasks when their business code is available.
  *
- * <p>Builds on the generic {@link CreationService} pipeline from the
- * {@code fr.tiogars:core} library: the duplicate lookup against the database
- * is delegated to {@link #findExisting(TaskCreation)} and the persistence
- * (reference resolution then save) to {@link #persist(TaskCreation)}. The
- * request/model mapping stays local to this service.
- *
  * @since 0.1.0
  */
 @Service
-public class TaskCreateService
-        extends CreationService<TaskCreateService.TaskCreation> {
+public class TaskCreateService {
 
     /**
      * Pending creation unit carrying the entity and the reference identifiers
@@ -64,8 +56,11 @@ public class TaskCreateService
      */
     @Transactional
     public Optional<Task> create(CreateTaskRequest request) {
-        return createIfAbsent(toCreation(request))
-                .map(creation -> toRecord(creation.entity()));
+        TaskCreation creation = toCreation(request);
+        if (findExisting(creation).isPresent()) {
+            return Optional.empty();
+        }
+        return Optional.of(TaskMapping.toRecord(persist(creation).entity()));
     }
 
     /**
@@ -74,7 +69,6 @@ public class TaskCreateService
      * @param creation pending creation carrying the requested code
      * @return the stored task wrapped without pending references, if any
      */
-    @Override
     protected Optional<TaskCreation> findExisting(TaskCreation creation) {
         return repository.findByCode(creation.entity().getCode())
                 .map(existing -> new TaskCreation(existing, List.of(), null));
@@ -87,7 +81,6 @@ public class TaskCreateService
      * @param creation pending creation validated and absent from the storage
      * @return the creation unit carrying the persisted entity
      */
-    @Override
     protected TaskCreation persist(TaskCreation creation) {
         TaskEntity entity = creation.entity();
         if (references != null) {
@@ -107,17 +100,4 @@ public class TaskCreateService
                 entity, request.tagIds(), request.nomenclatureId());
     }
 
-    private static Task toRecord(TaskEntity entity) {
-        return new Task(
-                entity.getId(),
-                entity.getCode(),
-                entity.getLabel(),
-                entity.getDescription(),
-                entity.getCreatedDate(),
-                entity.getLastModifiedDate(),
-                entity.getCreatedBy(),
-                entity.getLastModifiedBy(),
-                entity.getStatus(), entity.getPriority(), entity.getDueDate(), entity.getAssignedTo(),
-                entity.getTagIds(), entity.getNomenclatureId());
-    }
 }

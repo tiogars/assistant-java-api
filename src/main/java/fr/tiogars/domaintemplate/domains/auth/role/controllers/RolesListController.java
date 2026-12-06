@@ -23,7 +23,7 @@ public class RolesListController {
     }
 
     @Operation(summary = "List roles")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @GetMapping("/api/v1/auth/roles")
     List<Role> listRoles() {
         return service.findAll();

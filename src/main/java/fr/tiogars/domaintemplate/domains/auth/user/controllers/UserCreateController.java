@@ -27,7 +27,7 @@ public class UserCreateController {
     }
 
     @Operation(summary = "Create a user account")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PostMapping("/api/v1/auth/users")
     ResponseEntity<User> createUser(@Valid @RequestBody CreateUserRequest request) {
         return service.create(request)

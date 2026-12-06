@@ -6,7 +6,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import fr.tiogars.domaintemplate.domains.task.entities.TaskEntity;
 import fr.tiogars.domaintemplate.domains.task.models.Task;
 import fr.tiogars.domaintemplate.domains.task.models.UpdateTaskRequest;
 import fr.tiogars.domaintemplate.domains.task.repositories.TaskRepository;
@@ -41,21 +40,7 @@ public class TaskUpdateService {
                     if (references != null) {
                         references.apply(existing, request.tagIds(), request.nomenclatureId());
                     }
-                    return toRecord(repository.saveAndFlush(existing));
+                    return TaskMapping.toRecord(repository.saveAndFlush(existing));
                 });
-    }
-
-    private static Task toRecord(TaskEntity entity) {
-        return new Task(
-                entity.getId(),
-                entity.getCode(),
-                entity.getLabel(),
-                entity.getDescription(),
-                entity.getCreatedDate(),
-                entity.getLastModifiedDate(),
-                entity.getCreatedBy(),
-                entity.getLastModifiedBy(),
-                entity.getStatus(), entity.getPriority(), entity.getDueDate(), entity.getAssignedTo(),
-                entity.getTagIds(), entity.getNomenclatureId());
     }
 }

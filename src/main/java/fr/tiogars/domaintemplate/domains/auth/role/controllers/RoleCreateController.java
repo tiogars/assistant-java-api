@@ -27,7 +27,7 @@ public class RoleCreateController {
     }
 
     @Operation(summary = "Create a role")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PostMapping("/api/v1/auth/roles")
     ResponseEntity<Role> createRole(@Valid @RequestBody CreateRoleRequest request) {
         return service.create(request)

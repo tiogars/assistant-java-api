@@ -23,6 +23,8 @@ public class ApiCorsConfiguration implements WebMvcConfigurer {
                 .allowedOrigins(allowedOrigins)
                 .allowedMethods("GET", "POST", "PUT", "DELETE", "OPTIONS")
                 .allowedHeaders("*")
+                .allowCredentials(true)
+                .exposedHeaders("ETag")
                 .maxAge(3600);
     }
 }

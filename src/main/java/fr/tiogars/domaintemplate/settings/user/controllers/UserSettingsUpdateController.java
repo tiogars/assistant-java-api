@@ -26,7 +26,7 @@ public class UserSettingsUpdateController {
     }
 
     @Operation(summary = "Update the settings of a user account holding the USER role")
-    @SecurityRequirement(name = "bearerAuth")
+    @SecurityRequirement(name = "sessionCookie")
     @PutMapping("/api/v1/settings/user/users/{userId}")
     ResponseEntity<UserSettings> updateUserSettings(
             @PathVariable Long userId, @Valid @RequestBody UpdateUserSettingsRequest request) {

@@ -3,7 +3,7 @@ app:
     username: admin
     password: admin
   jwt:
-    secret: test-jwt-secret-change-before-production-32chars
+    secret: basil-turtle-cozy-monitor-baboon-swinger
     expiration-seconds: 3600
   cors:
     allowed-origins: http://localhost:5173

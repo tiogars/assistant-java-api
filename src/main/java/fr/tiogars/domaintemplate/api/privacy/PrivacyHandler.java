@@ -124,6 +124,7 @@ public class PrivacyHandler implements ExecutionHandler {
         }
         jdbc.sql("UPDATE membership SET state = 'revoked' WHERE account_id = :a").param("a", accountId).update();
         jdbc.sql("DELETE FROM consent WHERE account_id = :a").param("a", accountId).update();
+        jdbc.sql("DELETE FROM mistral_credential WHERE account_id = :a").param("a", accountId).update();
         jdbc.sql("DELETE FROM notification WHERE account_id = :a").param("a", accountId).update();
         jdbc.sql("DELETE FROM transcription WHERE account_id = :a").param("a", accountId).update();
         List<Map<String, Object>> voices = jdbc.sql("SELECT workspace_id, id FROM file WHERE account_id = :a AND purpose = 'voice'")

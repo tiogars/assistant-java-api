@@ -103,6 +103,7 @@ signé et lié à l'espace et aux filtres.
 | Ressources | Routes principales |
 | ---------- | ------------------ |
 | Compte | `GET/PATCH /api/v1/me`, `GET /api/v1/me/security-settings` |
+| Mistral | `GET/PUT/DELETE /api/v1/me/ai/mistral`, `POST …/test` |
 | Sessions | `GET /api/v1/me/sessions`, `DELETE /api/v1/me/sessions/{id}` |
 | Espaces | `GET/POST /api/v1/workspaces`, `GET/PATCH W`, `GET W/usage` |
 | Membres, consentements | `GET W/members`, `PATCH/DELETE W/members/{id}`, `GET/POST W/consents` |
@@ -171,31 +172,75 @@ une société avec invitations et rôles.
 Une exportation ou suppression sensible exige une connexion ou confirmation du
 mot de passe datant de moins de 5 minutes (`403 REAUTHENTICATION_REQUIRED`).
 
-### Activer les traitements IA
+### Activer les discussions Mistral
+
+Le starter `spring-ai-starter-model-mistral-ai` est utilisé par les traitements
+textuels. Le serveur construit un `MistralAiChatModel` avec la clé du compte
+demandeur (compte d'exécution pour les tâches), au point d'utilisation. Il
+n'existe pas de clé Mistral globale ni de repli sur l'ancien fournisseur texte.
+La transcription conserve son fournisseur compatible OpenAI séparé.
+
+1. Fournir `APP_AI_ENCRYPTION_KEY` au serveur : Base64 de **32 octets
+   aléatoires**, distincte de `APP_JWT_SECRET`, conservée hors de PostgreSQL,
+   idéalement dans un coffre de secrets. Sans elle, aucun secret n'est stocké
+   en clair ; les discussions IA restent indisponibles.
+2. Déployer l'API et le client. Flyway ajoute `mistral_credential` dans le schéma
+   `assistant` ; préserver le volume PostgreSQL.
+3. Dans **Paramètres → Compte Mistral**, saisir clé et modèle, enregistrer puis
+   tester. Le modèle initial est `mistral-small-latest`. Le test liste les
+   modèles : il ne transmet aucun message et ne garantit pas les crédits.
+4. Activer l'IA pour le compte, l'autoriser dans l'espace serveur et consentir
+   à la politique courante. Utiliser **Discussions → Discuter avec Mistral**.
+   Les anciens messages préparés ne sont jamais importés ni envoyés automatiquement.
+
+La clé est chiffrée en AES-256-GCM, avec nonce aléatoire et intégrité liée au
+compte. Elle ne figure ni dans les lectures, ni dans les exports applicatifs,
+ni dans les audits. `GET /api/v1/me/ai/mistral` expose uniquement les métadonnées.
+`PUT` (`{api_key,model}`) et `DELETE` sur la même route exigent `If-Match`,
+CSRF et une connexion/confirmation du mot de passe de moins de cinq minutes.
+`POST /api/v1/me/ai/mistral/test` exige aussi CSRF et authentification récente.
+La version survit à la suppression pour refuser les écritures obsolètes.
+
+Le stockage en base est acceptable **sous ces conditions**, mais un coffre reste
+préférable en production. Il ne protège pas contre un serveur applicatif
+compromis. Supprimer la clé ici ne la révoque pas chez Mistral ; un appel déjà
+engagé peut terminer. Sauvegarder la base et les protections **séparément**.
+La rotation contrôlée accepte temporairement l'ancienne protection via
+`APP_AI_PREVIOUS_ENCRYPTION_KEY` ; réenregistrer les clés avant de la retirer.
+Ne pas changer simplement la protection sans procédure de rotation.
+
+Voir la [spécification](https://docs.assistant.tiogars.fr/produit/specification/mistral/spec/)
+et le [guide utilisateur, API et exploitation](https://docs.assistant.tiogars.fr/realisation/mistral/)
+pour les données transmises, erreurs, rotation, restauration et limites.
 
 Sans fournisseur, aucune réponse IA n'est inventée. Une requête sans autorisation
 ou consentement retourne `403 AI_DISABLED` ; après consentement mais sans
 fournisseur, `503 DEPENDENCY_UNAVAILABLE`. Configurer au runtime :
 
-| Variable | Usage / défaut |
-| -------- | -------------- |
-| `APP_AI_BASE_URL` | URL de base du fournisseur compatible OpenAI ; vide par défaut |
-| `APP_AI_API_KEY` | Clé du fournisseur ; ne jamais la committer |
-| `APP_AI_MODEL` | Modèle de conversation et des actions rapides |
-| `APP_AI_TRANSCRIPTION_MODEL` | Modèle de transcription |
-| `APP_AI_TIMEOUT_SECONDS` | Délai fournisseur, 120 secondes |
-| `APP_AI_POLICY_VERSION` | Version du consentement exigée, `2026-01` |
-| `APP_WORKERS_ENABLED` | Worker, calendrier et rétention, `true` |
-| `APP_WORKERS_POLL_MILLIS` | Intervalle de prise de travaux, 1000 ms |
-| `APP_WORKERS_SCHEDULER_MILLIS` | Intervalle calendrier, 30000 ms |
-| `APP_WORKERS_RETENTION_MILLIS` | Intervalle de purge, 3600000 ms |
-| `APP_PUBLIC_BASE_URL` | Origine publique du serveur, `http://localhost:8080` |
+| Variable                         | Usage / défaut                                                                  |
+| -------------------------------- | ------------------------------------------------------------------------------- |
+| `APP_AI_ENCRYPTION_KEY`          | Protection active des clés Mistral en base ; Base64 de 32 octets aléatoires     |
+| `APP_AI_PREVIOUS_ENCRYPTION_KEY` | Ancienne protection, uniquement pendant une rotation                            |
+| `APP_AI_BASE_URL`                | URL de base du fournisseur de transcription compatible OpenAI ; vide par défaut |
+| `APP_AI_API_KEY`                 | Clé du fournisseur de transcription ; ne jamais la committer                    |
+| `APP_AI_TRANSCRIPTION_MODEL`     | Modèle de transcription                                                         |
+| `APP_AI_TIMEOUT_SECONDS`         | Délai fournisseur, 120 secondes                                                 |
+| `APP_AI_POLICY_VERSION`          | Version du consentement exigée, `2026-01`                                       |
+| `APP_WORKERS_ENABLED`            | Worker, calendrier et rétention, `true`                                         |
+| `APP_WORKERS_POLL_MILLIS`        | Intervalle de prise de travaux, 1000 ms                                         |
+| `APP_WORKERS_SCHEDULER_MILLIS`   | Intervalle calendrier, 30000 ms                                                 |
+| `APP_WORKERS_RETENTION_MILLIS`   | Intervalle de purge, 3600000 ms                                                 |
+| `APP_PUBLIC_BASE_URL`            | Origine publique du serveur, `http://localhost:8080`                            |
 
 Activer `ai_allowed` dans l'espace, `ai_enabled` dans le compte et enregistrer
 un consentement à la version courante (`ai_processing` ou `voice_processing`)
 via `POST W/consents`. Les plafonds sont `ai_daily_token_budget` et
 `voice_daily_seconds_budget`. Leur dépassement retourne `429 AI_BUDGET_EXCEEDED`
 avec `Retry-After`. Le worker vérifie à nouveau les préconditions avant l'appel.
+
+`APP_AI_MODEL` n'est plus utilisé. Les auto-configurations globales chat,
+embedding, moderation et OCR du starter sont désactivées ; les modèles Mistral
+sont construits explicitement avec le paramétrage du demandeur.
 
 ### Fichiers, export et limites connues
 

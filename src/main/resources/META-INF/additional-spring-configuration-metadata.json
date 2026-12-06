@@ -1,6 +1,16 @@
 {
   "properties": [
     {
+      "name": "app.ai.encryption-key",
+      "type": "java.lang.String",
+      "description": "Base64 encoded 32-byte master key for account Mistral credentials; supply from an external secret store."
+    },
+    {
+      "name": "app.ai.previous-encryption-key",
+      "type": "java.lang.String",
+      "description": "Previous master key, used only for reading during controlled credential rotation."
+    },
+    {
       "name": "app.admin.username",
       "type": "java.lang.String",
       "description": "Admin username"

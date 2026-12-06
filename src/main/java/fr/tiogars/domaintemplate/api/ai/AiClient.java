@@ -1,9 +1,6 @@
 package fr.tiogars.domaintemplate.api.ai;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -19,13 +16,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import fr.tiogars.domaintemplate.api.execution.ExecutionFailure;
-import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
-import tools.jackson.databind.node.ArrayNode;
-import tools.jackson.databind.node.ObjectNode;
 
 /**
- * Minimal client for an OpenAI-compatible provider ({@code /chat/completions}, {@code /audio/transcriptions}).
+ * Account-scoped Mistral chat through Spring AI and a separate OpenAI-compatible transcription provider.
  * Untrusted documents are always sent in a separate user message, never merged into the system prompt.
  * No output is ever simulated: when the provider is not configured, callers fail with DEPENDENCY_UNAVAILABLE.
  */
@@ -36,19 +30,21 @@ public class AiClient {
     private final ObjectMapper mapper;
     private final String baseUrl;
     private final String apiKey;
-    private final String model;
+    private final MistralChat mistral;
+    private final MistralCredentials credentials;
     private final String transcriptionModel;
     private final Duration timeout;
     private final HttpClient http;
 
     public AiClient(ObjectMapper mapper, @Value("${app.ai.base-url:}") String baseUrl,
-            @Value("${app.ai.api-key:}") String apiKey, @Value("${app.ai.model:}") String model,
+            @Value("${app.ai.api-key:}") String apiKey, MistralChat mistral, MistralCredentials credentials,
             @Value("${app.ai.transcription-model:}") String transcriptionModel,
             @Value("${app.ai.timeout-seconds:120}") long timeoutSeconds) {
         this.mapper = mapper;
         this.baseUrl = baseUrl == null ? "" : baseUrl.replaceAll("/+$", "");
         this.apiKey = apiKey;
-        this.model = model;
+        this.mistral = mistral;
+        this.credentials = credentials;
         this.transcriptionModel = transcriptionModel;
         this.timeout = Duration.ofSeconds(timeoutSeconds);
         this.http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
@@ -62,70 +58,22 @@ public class AiClient {
     public record Completion(String text, long tokens) {
     }
 
-    public boolean configured() {
-        return !baseUrl.isBlank() && model != null && !model.isBlank();
+    public boolean configured(UUID accountId) {
+        return credentials.configured(accountId);
     }
 
     public boolean transcriptionConfigured() {
         return !baseUrl.isBlank() && transcriptionModel != null && !transcriptionModel.isBlank();
     }
 
-    public String providerName() {
-        return configured() ? URI.create(baseUrl).getHost() + " / " + model : "non configuré";
-    }
-
     /** Blocking completion; {@code json} asks for a JSON object answer. */
-    public Completion complete(List<Message> messages, boolean json) {
-        requireConfigured();
-        ObjectNode body = request(messages, false);
-        if (json) {
-            body.putObject("response_format").put("type", "json_object");
-        }
-        HttpResponse<String> response = send(HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)),
-                "/chat/completions", "application/json", HttpResponse.BodyHandlers.ofString());
-        JsonNode answer = mapper.readTree(response.body());
-        String text = answer.path("choices").path(0).path("message").path("content").asString("");
-        if (text.isBlank()) {
-            throw new ExecutionFailure("AI_EMPTY_OUTPUT", true, "Le fournisseur IA n'a renvoyé aucun contenu.");
-        }
-        return new Completion(text, answer.path("usage").path("total_tokens").asLong(0));
+    public Completion complete(UUID accountId, List<Message> messages, boolean json) {
+        return mistral.complete(accountId, messages, json);
     }
 
     /** Streaming completion; every text fragment is passed to {@code delta}. */
-    public Completion stream(List<Message> messages, Consumer<String> delta) {
-        requireConfigured();
-        ObjectNode body = request(messages, true);
-        body.putObject("stream_options").put("include_usage", true);
-        HttpResponse<InputStream> response = send(
-                HttpRequest.BodyPublishers.ofString(mapper.writeValueAsString(body)), "/chat/completions",
-                "application/json", HttpResponse.BodyHandlers.ofInputStream());
-        StringBuilder text = new StringBuilder();
-        long tokens = 0;
-        try (BufferedReader reader = new BufferedReader(new InputStreamReader(response.body(),
-                StandardCharsets.UTF_8))) {
-            String line = reader.readLine();
-            while (line != null && !"data: [DONE]".equals(line.strip())) {
-                if (line.startsWith("data:")) {
-                    JsonNode chunk = mapper.readTree(line.substring(5).strip());
-                    String fragment = chunk.path("choices").path(0).path("delta").path("content").asString("");
-                    if (!fragment.isEmpty()) {
-                        text.append(fragment);
-                        delta.accept(fragment);
-                    }
-                    tokens = Math.max(tokens, chunk.path("usage").path("total_tokens").asLong(0));
-                }
-                line = reader.readLine();
-            }
-            if (line == null) {
-                throw new ExecutionFailure(UNAVAILABLE, true, "Flux IA interrompu avant la fin du résultat.");
-            }
-        } catch (IOException exception) {
-            throw new ExecutionFailure(UNAVAILABLE, true, "Flux IA interrompu.");
-        }
-        if (text.isEmpty()) {
-            throw new ExecutionFailure("AI_EMPTY_OUTPUT", true, "Le fournisseur IA n'a renvoyé aucun contenu.");
-        }
-        return new Completion(text.toString(), tokens);
+    public Completion stream(UUID accountId, List<Message> messages, Consumer<String> delta) {
+        return mistral.stream(accountId, messages, delta);
     }
 
     /** Speech to text through {@code /audio/transcriptions} (multipart). */
@@ -150,23 +98,6 @@ public class AiClient {
             throw new ExecutionFailure("TRANSCRIPTION_EMPTY", false, "Aucune parole n'a été reconnue.");
         }
         return text;
-    }
-
-    private void requireConfigured() {
-        if (!configured()) {
-            throw new ExecutionFailure(UNAVAILABLE, true, "Aucun fournisseur IA n'est configuré sur le serveur.");
-        }
-    }
-
-    private ObjectNode request(List<Message> messages, boolean stream) {
-        ObjectNode body = mapper.createObjectNode();
-        body.put("model", model);
-        body.put("stream", stream);
-        ArrayNode list = body.putArray("messages");
-        for (Message message : messages) {
-            list.addObject().put("role", message.role()).put("content", message.content());
-        }
-        return body;
     }
 
     private <T> HttpResponse<T> send(HttpRequest.BodyPublisher publisher, String path, String contentType,

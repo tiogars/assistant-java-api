@@ -221,7 +221,7 @@ public class QuickActionHandler implements ExecutionHandler {
         executions.checkCancelled(job.id());
         List<AiClient.Message> prompt = List.of(new AiClient.Message("system", ChatHandler.SYSTEM + "\n" + instruction),
                 new AiClient.Message("user", text));
-        AiClient.Completion completion = ai.complete(prompt, true);
+        AiClient.Completion completion = ai.complete(job.requestedBy(), prompt, true);
         gate.consume(job.workspaceId(), AiGate.TOKENS, completion.tokens());
         executions.checkCancelled(job.id());
         JsonNode answer;

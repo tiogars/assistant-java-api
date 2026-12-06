@@ -14,6 +14,12 @@ app:
     retention-millis: 3600000
 
 spring:
+  ai:
+    model:
+      chat: none
+      embedding: none
+      moderation: none
+      ocr: none
   datasource:
     hikari:
       connection-init-sql: SET search_path TO public, assistant

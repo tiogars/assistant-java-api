@@ -63,7 +63,7 @@ public class ChatHandler implements ExecutionHandler {
             for (Map<String, Object> row : messages.history(conversation, sequence - 1, HISTORY)) {
                 prompt.add(new AiClient.Message((String) row.get("role"), (String) row.get("text")));
             }
-            AiClient.Completion completion = ai.stream(prompt, delta -> {
+            AiClient.Completion completion = ai.stream(job.requestedBy(), prompt, delta -> {
                 executions.checkCancelled(job.id());
                 executions.event(job.id(), "delta", Map.of("message_id", assistant, "text", delta));
             });

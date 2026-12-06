@@ -79,9 +79,9 @@ public class AiGate {
                     + ") requis."));
         }
         boolean voice = VOICE_PROCESSING.equals(purpose);
-        if (voice ? !client.transcriptionConfigured() : !client.configured()) {
+        if (voice ? !client.transcriptionConfigured() : !client.configured(accountId)) {
             return Optional.of(new ApiProblem(503, "DEPENDENCY_UNAVAILABLE",
-                    "Aucun fournisseur IA n'est configuré sur le serveur.").retryAfter(300));
+                    "Configurez votre clé Mistral ou le service de transcription requis.").retryAfter(300));
         }
         String resource = voice ? VOICE_SECONDS : TOKENS;
         long budget = ((Number) row.get(voice ? "voice_daily_seconds_budget" : "ai_daily_token_budget")).longValue();

@@ -27,7 +27,7 @@
         <maven.project-info-reports.version>3.9.0</maven.project-info-reports.version>
         <maven.site.version>4.0.0-M16</maven.site.version>
         <maven.surefire.version>3.5.4</maven.surefire.version>
-        <springdoc.version>3.1.0</springdoc.version>
+        <springdoc.version>3.2.1</springdoc.version>
         <jjwt.version>0.12.6</jjwt.version>
         <okhttp.version>4.12.0</okhttp.version>
     </properties>

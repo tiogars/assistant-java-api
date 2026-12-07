@@ -71,7 +71,8 @@ class SessionAuthenticationJdbcTest {
         assertThat(jdbc.queryForObject("SELECT MAX_INACTIVE_INTERVAL FROM SPRING_SESSION", Integer.class))
                 .isEqualTo(43200);
         assertThat(jdbc.queryForList("SELECT ATTRIBUTE_NAME FROM SPRING_SESSION_ATTRIBUTES", String.class))
-                .contains("SPRING_SECURITY_CONTEXT", "account.credentialSnapshot", "account.loginTime");
+                .contains("SPRING_SECURITY_CONTEXT", "account.credentialSnapshot", "account.loginTime",
+                        "account.deviceLabel");
         var identity = get("/api/v1/me");
         assertThat(identity.statusCode()).isEqualTo(200);
         assertThat(json.readTree(identity.body()).get("username").asText()).isEqualTo("jdbc-owner");
@@ -81,6 +82,21 @@ class SessionAuthenticationJdbcTest {
         assertThat(logout.statusCode()).isEqualTo(204);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION", Integer.class)).isZero();
         assertThat(get("/api/v1/me").statusCode()).isEqualTo(401);
+    }
+
+    @Test
+    void concurrentSessionListsDoNotWriteMissingDeviceAttributes() throws Exception {
+        login();
+        // Sessions created before device labels existed must remain readable without mutating a GET.
+        jdbc.update("DELETE FROM SPRING_SESSION_ATTRIBUTES WHERE ATTRIBUTE_NAME = 'account.deviceLabel'");
+        var first = client.sendAsync(HttpRequest.newBuilder(uri("/api/v1/me/sessions")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        var second = client.sendAsync(HttpRequest.newBuilder(uri("/api/v1/me/sessions")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(first.join().statusCode()).isEqualTo(200);
+        assertThat(second.join().statusCode()).isEqualTo(200);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM SPRING_SESSION_ATTRIBUTES "
+                + "WHERE ATTRIBUTE_NAME = 'account.deviceLabel'", Integer.class)).isZero();
     }
 
     @Test

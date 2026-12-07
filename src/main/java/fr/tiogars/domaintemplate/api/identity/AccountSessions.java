@@ -22,7 +22,6 @@ import fr.tiogars.domaintemplate.api.support.ApiProblem;
 import fr.tiogars.domaintemplate.api.support.Audit;
 import fr.tiogars.domaintemplate.domains.auth.services.SessionValidityFilter;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpSession;
 
 /**
  * Server sessions (Spring Session JDBC) of the current account. Session identifiers are never exposed: the
@@ -85,19 +84,13 @@ public class AccountSessions {
         }
     }
 
-    /** Current session id, recording a coarse device label (browser and system only) on first sight. */
+    /** Session reads must not add attributes: concurrent JDBC inserts would race. */
     private static String current(HttpServletRequest request) {
-        HttpSession session = request.getSession(false);
-        if (session == null) {
-            return null;
-        }
-        if (session.getAttribute(DEVICE_LABEL) == null) {
-            session.setAttribute(DEVICE_LABEL, deviceLabel(request.getHeader("User-Agent")));
-        }
-        return session.getId();
+        var session = request.getSession(false);
+        return session == null ? null : session.getId();
     }
 
-    static String deviceLabel(String userAgent) {
+    public static String deviceLabel(String userAgent) {
         String agent = userAgent == null ? "" : userAgent;
         String browser = first(agent, "Edg/", "Edge", "Firefox/", "Firefox", "Chrome/", "Chrome", "Safari/",
                 "Safari");

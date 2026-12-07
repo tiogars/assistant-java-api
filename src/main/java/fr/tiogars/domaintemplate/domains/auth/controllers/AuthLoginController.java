@@ -18,6 +18,7 @@ import fr.tiogars.domaintemplate.domains.auth.models.SessionIdentity;
 import fr.tiogars.domaintemplate.domains.auth.services.ConfiguredAccountService;
 import fr.tiogars.domaintemplate.domains.auth.services.SessionValidityFilter;
 import fr.tiogars.domaintemplate.domains.auth.services.LoginAttemptLimiter;
+import fr.tiogars.domaintemplate.api.identity.AccountSessions;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -71,6 +72,8 @@ public class AuthLoginController {
             session.setMaxInactiveInterval(43200);
             session.setAttribute(SessionValidityFilter.LOGIN_TIME, System.currentTimeMillis());
             session.setAttribute(SessionValidityFilter.CREDENTIAL_SNAPSHOT, account.passwordHash());
+            session.setAttribute(AccountSessions.DEVICE_LABEL,
+                    AccountSessions.deviceLabel(request.getHeader("User-Agent")));
             var context = SecurityContextHolder.createEmptyContext();
             context.setAuthentication(authentication);
             SecurityContextHolder.setContext(context);

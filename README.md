@@ -27,10 +27,11 @@ activer le mode connecté et le proxy local :
 
 ```powershell
 $env:VITE_API_BASE_URL = '/api/v1'
+$env:API_PROXY_TARGET = 'http://127.0.0.1:8080'
 pnpm dev
 ```
 
-Ouvrir `http://localhost:5173/assistant-react-backend/`. Le mode connecté exige
+Ouvrir `http://localhost:5173/`. Le mode connecté exige
 une connexion avant d'afficher les données métier. Il n'enregistre ni mot de
 passe ni jeton dans `localStorage`. Les écritures sont confirmées après
 persistance ; les conflits entre onglets ne sont pas écrasés silencieusement.
@@ -96,6 +97,13 @@ distinct des ressources relationnelles** : ce n'est ni un pont de migration ni
 une synchronisation automatique entre les deux modèles. Le client actuel
 n'expose donc pas encore tous les parcours de la nouvelle API.
 
+Les panneaux web raccordés exposent maintenant les espaces/projets serveur,
+la consommation et les membres, les fichiers privés, les propositions et les
+exécutions. Les rappels manuels ou planifiés, leurs notifications, les sessions
+et l’export du compte sont également utilisables. Ils restent distincts des
+anciennes notes et définitions de tâches. Voir la
+[matrice de conformité et la recette](https://docs.assistant.tiogars.fr/realisation/integration/).
+
 ### Session
 
 | Route                      | Résultat                                                                      |
@@ -114,6 +122,11 @@ CSRF invalide : `403`, tentatives de connexion limitées : `429`. Le navigateur
 doit utiliser `credentials: include` et le jeton de la session courante pour
 toute écriture. Le changement d'identifiants demande de recréer le conteneur API
 ; il ne supprime pas les données métier.
+
+Le client affiche l’identité et une déconnexion textuelle sur desktop/mobile.
+La page du compte liste les appareils et permet de révoquer un autre appareil.
+Le libellé d’appareil est enregistré à la connexion, pas pendant une lecture de
+session : des lectures concurrentes ne doivent pas créer d’attributs JDBC.
 
 Changer le nom du compte crée une nouvelle identité métier ; cela ne transfère
 pas les anciens espaces. Pour une simple rotation, changer le mot de passe et
@@ -250,6 +263,12 @@ Les tests de persistance utilisent PostgreSQL via Testcontainers : Docker doit
 respectée ; aucune authentification Maven GitHub Packages n'est nécessaire. Le
 Dockerfile multi-stage compile depuis les sources et n'embarque qu'un JRE, le
 JAR et un utilisateur non privilégié.
+
+Pour tester le navigateur contre cette API et une base isolée, exécuter
+`pnpm test:integration` depuis le dépôt web voisin. La commande construit
+l’image depuis ces sources et couvre connexion/révocation, sauvegarde et
+conflits, ressources privées, rappels/notifications et exports réellement
+traités par le worker. Elle n’utilise ni compte de production ni clé fournisseur.
 
 Le [workflow Docker](.github/workflows/docker-publish.yml) :
 

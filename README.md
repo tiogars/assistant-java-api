@@ -45,6 +45,11 @@ une API HTTP locale. Pour une installation distante, servir le client et `/api`
 sous la même origine HTTPS via un reverse proxy et activer les cookies
 sécurisés.
 
+Si l'interface et l'API utilisent des origines distinctes, renseigner l'origine
+exacte de l'interface dans `APP_CORS_ALLOWED_ORIGINS`. Les prérequêtes CORS
+autorisent notamment `PATCH`, utilisé pour les préférences IA du compte et de
+l'espace, avec les en-têtes `If-Match` et `X-CSRF-Token`.
+
 ## Périmètre et contrat
 
 Le serveur expose désormais l'API par ressource des spécifications, dans une

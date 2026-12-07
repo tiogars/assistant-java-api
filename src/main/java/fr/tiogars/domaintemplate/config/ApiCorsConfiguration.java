@@ -26,7 +26,7 @@ public class ApiCorsConfiguration implements WebMvcConfigurer {
 
     public ApiCorsConfiguration(@Value("${app.cors.allowed-origins}") String[] allowedOrigins) {
         cors.setAllowedOrigins(List.of(allowedOrigins));
-        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
+        cors.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         cors.setAllowedHeaders(List.of("*"));
         cors.setAllowCredentials(true);
         cors.setExposedHeaders(List.of("ETag"));

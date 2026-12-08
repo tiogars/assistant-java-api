@@ -21,7 +21,7 @@ import fr.tiogars.domaintemplate.api.support.Rows;
 public class Conversations {
     static final String COLUMNS = """
             c.id, c.workspace_id, c.project_id, c.title, c.title_pending, c.subject, c.version, c.created_by,
-            c.created_at, c.updated_at, p.archived_at""";
+            c.created_at, c.updated_at, p.archived_at, c.context_version, c.context_project_ids""";
     /** Title shown until the assistant names the conversation after the first exchange. */
     public static final String PENDING_TITLE = "Nouvelle discussion";
     private static final String FROM = " FROM conversation c JOIN project p ON p.id = c.project_id ";
@@ -155,6 +155,8 @@ public class Conversations {
         view.put("id", row.get("id"));
         view.put("workspace_id", row.get("workspace_id"));
         view.put("project_id", row.get("project_id"));
+        view.put("context_version", Rows.number(row.get("context_version")));
+        view.put("context_project_ids", Rows.uuids(row.get("context_project_ids")));
         view.put("title", row.get("title"));
         view.put("title_pending", Boolean.TRUE.equals(row.get("title_pending")));
         view.put("subject", row.get("subject"));

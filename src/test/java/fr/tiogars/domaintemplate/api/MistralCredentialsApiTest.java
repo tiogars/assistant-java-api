@@ -113,10 +113,8 @@ class MistralCredentialsApiTest extends ApiIntegrationTest {
         doAnswer(invocation -> {
             List<AiClient.Message> prompt = invocation.getArgument(1);
             assertEquals("Bonjour", prompt.getLast().content());
-            Consumer<String> delta = invocation.getArgument(2);
-            delta.accept("Réponse de test");
-            return new AiClient.Completion("Réponse de test", 12);
-        }).when(chat).stream(eq(accountId()), any(), any());
+            return streamed(invocation, "Réponse de test", 12);
+        }).when(chat).tools(eq(accountId()), any(), any(), any(), any(), any());
         Response posted = call("POST", messages, "{\"text\":\"Bonjour\"}");
         assertEquals(202, posted.status(), posted.raw().body());
         UUID execution = UUID.fromString(posted.json().get("execution").get("id").asString());
@@ -138,7 +136,7 @@ class MistralCredentialsApiTest extends ApiIntegrationTest {
         assertTrue(worker.run(UUID.fromString(queued.json().get("execution").get("id").asString())));
         assertEquals("failed", call("GET", messages, null).json().get("items").get(5).get("status").asString());
         assertEquals(503, call("POST", messages, "{\"text\":\"Sans clé\"}").status());
-        verify(chat, times(1)).stream(eq(accountId()), any(), any());
+        verify(chat, times(1)).tools(eq(accountId()), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -158,19 +156,19 @@ class MistralCredentialsApiTest extends ApiIntegrationTest {
         allowAi(workspace, "2026-01");
         doAnswer(invocation -> {
             List<AiClient.Message> prompt = invocation.getArgument(1);
-            assertEquals(21, prompt.size(), "one system message plus twenty completed messages");
+            assertEquals(22, prompt.size(), "system, untrusted project metadata and twenty completed messages");
             assertEquals("system", prompt.getFirst().role());
-            assertEquals("history-7", prompt.get(1).content());
+            assertEquals("history-7", prompt.get(2).content());
             assertEquals("current-message", prompt.getLast().content());
             assertFalse(prompt.stream().anyMatch(message -> message.content().equals("outside-context")
                     || message.content().equals("failed-content") || message.content().equals("history-6")));
-            return new AiClient.Completion("Answer", 10);
-        }).when(chat).stream(eq(accountId()), any(), any());
+            return streamed(invocation, "Answer", 10);
+        }).when(chat).tools(eq(accountId()), any(), any(), any(), any(), any());
         Response posted = call("POST", w(workspace) + "/conversations/" + conversation + "/messages",
                 "{\"text\":\"current-message\"}");
         assertEquals(202, posted.status(), posted.raw().body());
         assertTrue(worker.run(UUID.fromString(posted.json().get("execution").get("id").asString())));
-        verify(chat).stream(eq(accountId()), any(), any());
+        verify(chat).tools(eq(accountId()), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -185,8 +183,8 @@ class MistralCredentialsApiTest extends ApiIntegrationTest {
         call("GET", ROUTE, null);
         call("PUT", ROUTE, SETTINGS, "\"1\"");
         allowAi(workspace, "2026-01");
-        doAnswer(invocation -> new AiClient.Completion("Réponse", 5)).when(chat).stream(eq(accountId()), any(),
-                any());
+        doAnswer(invocation -> streamed(invocation, "Réponse", 5)).when(chat).tools(eq(accountId()), any(),
+                any(), any(), any(), any());
         doAnswer(invocation -> {
             List<AiClient.Message> prompt = invocation.getArgument(1);
             return prompt.getLast().content().contains("tarte")
@@ -210,10 +208,69 @@ class MistralCredentialsApiTest extends ApiIntegrationTest {
                 .get("title_pending").booleanValue());
     }
 
+    @Test
+    void aQueuedChatReadsOnlyItsProjectsAndPersistsReopenableCitations() throws Exception {
+        UUID workspace = freshWorkspace();
+        String conversation = call("POST", w(workspace) + "/conversations", "{\"title\":\"Documents\"}")
+                .json().path("id").asString();
+        String foreign = call("POST", w(workspace) + "/projects", "{\"name\":\"Non inclus\"}")
+                .json().path("id").asString();
+        String hidden = call("POST", w(workspace) + "/notes",
+                "{\"project_id\":\"" + foreign + "\",\"title\":\"INTERDIT\",\"blocks\":[]}")
+                .json().path("id").asString();
+        String note = call("POST", w(workspace) + "/notes", """
+                {"title":"Contrat","blocks":[{"id":"%s","type":"text","text":"Montant SENTINELLE 42 euros"}]}
+                """.formatted(UUID.randomUUID())).json().path("id").asString();
+        call("GET", ROUTE, null);
+        call("PUT", ROUTE, SETTINGS, "\"1\"");
+        allowAi(workspace, "2026-01");
+        doAnswer(invocation -> {
+            List<org.springframework.ai.tool.ToolCallback> callbacks = invocation.getArgument(2);
+            var search = callbacks.stream().filter(tool -> tool.getToolDefinition().name().equals("search_project_data"))
+                    .findFirst().orElseThrow();
+            var read = callbacks.stream().filter(tool -> tool.getToolDefinition().name().equals("read_project_data"))
+                    .findFirst().orElseThrow();
+            JsonNode results = mapper.readTree(search.call("{\"type\":\"note\",\"query\":\"SENTINELLE\",\"offset\":0}"));
+            assertEquals(1, results.path("items").size());
+            assertEquals(note, results.path("items").get(0).path("id").asString());
+            JsonNode denied = mapper.readTree(read.call(
+                    "{\"type\":\"note\",\"id\":\"" + hidden + "\",\"offset\":0}"));
+            assertEquals("NOT_FOUND", denied.path("error").path("code").asString());
+            JsonNode source = mapper.readTree(read.call(
+                    "{\"type\":\"note\",\"id\":\"" + note + "\",\"offset\":0}"));
+            assertEquals("S1", source.path("source_id").asString());
+            assertTrue(source.path("text").asString().contains("42 euros"));
+            return streamed(invocation, "Le contrat indique 42 euros [S1].", 14);
+        }).when(chat).tools(eq(accountId()), any(), any(), any(), any(), any());
+        String path = w(workspace) + "/conversations/" + conversation + "/messages";
+        Response posted = call("POST", path, "{\"text\":\"Quel montant dans mon contrat ?\"}");
+        assertEquals(202, posted.status(), posted.raw().body());
+        assertTrue(worker.run(UUID.fromString(posted.json().path("execution").path("id").asString())));
+        JsonNode answer = call("GET", path, null).json().path("items").get(1);
+        assertEquals("completed", answer.path("status").asString());
+        assertEquals("Le contrat indique 42 euros [S1].", answer.path("text").asString());
+        assertEquals(note, answer.path("sources").get(0).path("id").asString());
+        String citation = w(workspace) + "/messages/" + answer.path("id").asString() + "/sources/0";
+        assertTrue(call("GET", citation, null).json().path("text").asString().contains("42 euros"));
+        jdbc.update("UPDATE note SET deleted_at = now() WHERE id = ?::uuid", note);
+        assertEquals(404, call("GET", citation, null).status());
+    }
+
     private void insertMessage(UUID workspace, UUID conversation, int sequence, String text, String status) {
         jdbc.update("INSERT INTO message (id, workspace_id, conversation_id, sequence_no, role, text, status) "
                 + "VALUES (?, ?, ?, ?, 'user', ?, ?)", UUID.randomUUID(), workspace, conversation, sequence, text,
                 status);
+    }
+
+    private static AiClient.Completion streamed(org.mockito.invocation.InvocationOnMock invocation,
+            String text, long tokens) {
+        Runnable guard = invocation.getArgument(3);
+        Consumer<Long> usage = invocation.getArgument(4);
+        Consumer<String> delta = invocation.getArgument(5);
+        guard.run();
+        delta.accept(text);
+        usage.accept(tokens);
+        return new AiClient.Completion(text, tokens);
     }
 
     private static byte[] serializedTime(long time) throws java.io.IOException {

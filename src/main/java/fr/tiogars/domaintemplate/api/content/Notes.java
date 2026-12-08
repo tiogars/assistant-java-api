@@ -133,12 +133,7 @@ public class Notes {
         Access.Actor actor = access.require(workspaceId, Access.EDITOR);
         Map<String, Object> note = store.load(workspaceId, noteId, true);
         requireWritableProject(workspaceId, (UUID) note.get(PROJECT));
-        jdbc.sql("""
-                UPDATE note SET deleted_at = now(), trash_batch = :b, version = version + 1, updated_at = now()
-                WHERE id = :id""").param("b", UUID.randomUUID()).param("id", noteId).update();
-        jdbc.sql("""
-                UPDATE proposal SET state = 'stale' WHERE workspace_id = :w AND target_note_id = :n
-                    AND state = 'pending'""").param("w", workspaceId).param("n", noteId).update();
+        store.trash(workspaceId, noteId, Rows.number(note.get("version")), actor.accountId());
         audit.record(workspaceId, actor.accountId(), "note.deleted", NOTE, noteId, Map.of());
     }
 

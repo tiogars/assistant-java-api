@@ -1,5 +1,24 @@
 /**
- * Durable contract for the current, single-account Assistant UX.
+ * Legacy global backup and explicit one-way migration into workspace resources.
+ *
+ * <p>The connected client uses the relational resource API, never this document for chat
+ * authorization. POST /api/v1/assistant/imports/preview accepts explicit targets for both legacy
+ * aliases and returns a receipt, source version/hash, complete source and blocking incompatibilities.
+ * Only the configured deployment administrator may access the global backup for import; target
+ * workspaces require current owner membership. POST /api/v1/assistant/imports/{id}/confirm accepts
+ * confirmed=true and the preview's sourceVersion/sourceHash. A changed source returns 409; an
+ * incompatible conversion returns 422. Confirmation is transactional and durably replayable.
+ *
+ * <p>Imported projects remain distinct from existing default projects. Archives, trash and immutable
+ * note revisions are retained. Historical block UUIDs and retired classification references receive
+ * durable mappings. HTTP-only links and remote image/video blocks block import; no external resource
+ * is fetched. Checklists retain their checked state. Tasks become suspended manual reminders with
+ * disabled schedules and no queued executions. Discussions remain read-only historical preparations,
+ * accessible under /api/v1/workspaces/{id}/historical-preparations, not chat conversations/messages.
+ *
+ * <p>After confirmation, the original public.assistant_state remains intact but PUT returns
+ * 409 HISTORY_READ_ONLY; a PostgreSQL trigger also blocks direct legacy writes. There is no reverse
+ * synchronization. The remaining aggregate contract below is retained solely for old backups.
  *
  * <p>GET /api/v1/assistant/state returns {state,version} and a strong ETag containing a
  * quoted decimal aggregate version (initially "0"). PUT accepts the complete frontend State,

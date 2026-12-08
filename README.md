@@ -73,6 +73,7 @@ signé et lié à l'espace et aux filtres.
 | Notes | `GET/POST W/notes`, `GET/PATCH/DELETE W/notes/{id}`, `GET …/revisions`, `GET …/revisions/{version}`, `POST …/restore-revision` |
 | Corbeille, recherche | `GET W/trash`, `POST W/trash/{type}/{id}/restore`, `GET W/search` |
 | Discussions | `GET/POST W/conversations`, `GET/PATCH/DELETE W/conversations/{id}`, `GET/POST …/messages` |
+| Contexte et citations | `PATCH W/conversations/{id}` avec `context_project_ids`, `GET W/messages/{id}/sources/{index}` |
 | Actions rapides, voix | `POST W/messages/{id}/quick-actions`, `GET/POST W/transcriptions`, `DELETE W/transcriptions/{id}` |
 | Tâches | `GET/POST W/tasks`, `GET/PATCH/DELETE W/tasks/{id}`, prévisualisation de calendrier et lancement immédiat |
 | Exécutions | `GET W/executions`, `GET W/executions/{id}`, flux `GET …/events`, commandes `POST …/cancel` et `…/retry` |
@@ -96,17 +97,17 @@ résultat simulé. Les événements SSE utilisent `Last-Event-ID` et expirent ap
 15 minutes (`409 EVENT_CURSOR_EXPIRED`). Une tâche récurrente utilise un fuseau
 IANA ; les transitions saisonnières et le rattrapage sont gérés côté serveur.
 
-Le contrat historique `GET/PUT /api/v1/assistant/state` est conservé pour l'UX
-actuelle, avec session, CSRF et verrouillage par version globale. **Il reste
-distinct des ressources relationnelles** : ce n'est ni un pont de migration ni
-une synchronisation automatique entre les deux modèles. Le client actuel
-n'expose donc pas encore tous les parcours de la nouvelle API.
+Le client connecté utilise les ressources relationnelles pour les projets,
+notes, révisions, classements et tâches. La reprise de l'ancien état JSON
+est explicite : prévisualisation, sélection des espaces cibles et confirmation.
+L'import est transactionnel, versionné et rejouable ; les anciennes préparations
+restent non envoyées, les tâches importées suspendues. L'état historique est
+conservé et ses écritures sont bloquées après import, sans synchronisation parallèle.
 
 Les panneaux web raccordés exposent maintenant les espaces/projets serveur,
 la consommation et les membres, les fichiers privés, les propositions et les
 exécutions. Les rappels manuels ou planifiés, leurs notifications, les sessions
-et l’export du compte sont également utilisables. Ils restent distincts des
-anciennes notes et définitions de tâches. Voir la
+et l’export du compte sont également utilisables. Voir la
 [matrice de conformité et la recette](https://docs.assistant.tiogars.fr/realisation/integration/).
 
 ### Session
@@ -164,7 +165,36 @@ La transcription conserve son fournisseur compatible OpenAI séparé.
    modèles : il ne transmet aucun message et ne garantit pas les crédits.
 4. Activer l'IA pour le compte, l'autoriser dans l'espace serveur et consentir
    à la politique courante. Utiliser **Discussions → Discuter avec Mistral**.
-   Les anciens messages préparés ne sont jamais importés ni envoyés automatiquement.
+   Les préparations importées restent en lecture seule et ne sont jamais envoyées automatiquement.
+
+Le chat utilise des outils Spring AI bornés, pas un accès SQL fourni au modèle :
+recherche et lecture des notes, tâches, messages terminés et PDF associés à ces
+notes/messages. Chaque appel revérifie espace, projets, droits, consentement,
+budget et annulation. Le projet de la discussion est inclus ; `context_project_ids`
+autorise au maximum cinq projets supplémentaires du même espace. Un changement
+incrémente `context_version`, annule le travail en cours et rend les propositions
+antérieures obsolètes. Les anciens échanges restent visibles mais ne sont plus
+transmis, même par recherche dans une autre discussion.
+
+Les citations sont conservées sur le message et rouvertes après contrôle des
+droits actuels. Les outils préparent uniquement les opérations `create_note`,
+`update_note`, `trash_note`, `create_task` et `update_task`. L'acceptation explicite
+réutilise les services métier, versions, révisions et audits ; une tâche créée
+reste suspendue. Un travail échoué/annulé ne peut pas faire appliquer sa proposition.
+Les documents et métadonnées sont traités comme des données non fiables.
+
+Limites par réponse : 20 messages du contexte courant, six tours, douze appels
+d'outils, 96 000 caractères de contexte et 180 secondes au total. Les recherches
+renvoient 20 résultats paginés, les lectures 6 000 caractères.
+Les blocs complets d'une note ne sont fournis que si leur JSON tient dans
+6 000 caractères ; sinon le chat peut lire les extraits mais doit refuser de
+remplacer les blocs depuis une lecture incomplète.
+L'indexation PDF est locale (workers actifs), sans OCR ni téléchargement d'URL externe :
+10 Mio, 200 pages, 500 000 caractères par fichier et 6 000 caractères par page.
+Les PDF chiffrés, illisibles, sans texte ou dépassant ces limites produisent une
+erreur explicite. Le délai d'extraction est contrôlé entre les pages ; ce n'est
+pas une isolation de processus du parseur. Les extraits nécessaires sont envoyés
+à Mistral seulement lors d'une demande de chat autorisée.
 
 La clé est chiffrée en AES-256-GCM, avec nonce aléatoire et intégrité liée au
 compte. Elle ne figure ni dans les lectures, ni dans les exports applicatifs,

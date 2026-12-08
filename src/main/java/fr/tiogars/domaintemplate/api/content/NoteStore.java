@@ -171,6 +171,29 @@ public class NoteStore {
         return view;
     }
 
+    @Transactional
+    public void trash(UUID workspaceId, UUID noteId, long expected, UUID actor) {
+        Map<String, Object> note = load(workspaceId, noteId, true);
+        if (Rows.number(note.get("version")) != expected) {
+            throw Http.conflict(Rows.number(note.get("version")));
+        }
+        List<Map<String, Object>> projects = jdbc.sql("""
+                SELECT archived_at FROM project WHERE id = :p AND workspace_id = :w AND deleted_at IS NULL""")
+                .param("p", note.get("project_id")).param("w", workspaceId).query().listOfRows();
+        if (projects.isEmpty()) {
+            throw ApiProblem.notFound();
+        }
+        if (projects.get(0).get("archived_at") != null) {
+            throw new ApiProblem(409, "PROJECT_ARCHIVED", "Le projet est archivé.");
+        }
+        jdbc.sql("""
+                UPDATE note SET deleted_at = now(), trash_batch = :b, version = version + 1, updated_at = now()
+                WHERE id = :id""").param("b", UUID.randomUUID()).param("id", noteId).update();
+        jdbc.sql("""
+                UPDATE proposal SET state = 'stale' WHERE workspace_id = :w AND target_note_id = :n
+                AND state = 'pending'""").param("w", workspaceId).param("n", noteId).update();
+    }
+
     private long count(String table, UUID workspaceId, List<UUID> ids) {
         if (ids.isEmpty()) {
             return 0;

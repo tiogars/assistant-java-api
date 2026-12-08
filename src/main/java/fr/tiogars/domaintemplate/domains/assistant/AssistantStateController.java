@@ -24,15 +24,16 @@ public class AssistantStateController {
     }
 
     @GetMapping
-    @Operation(summary = "Read the authenticated deployment account's durable Assistant state",
-            description = "Returns {state,version} and a strong ETag. Fixed personnel/societe workspaces.")
+    @Operation(summary = "Read the retained legacy global Assistant backup",
+            description = "Returns {state,version} and a strong ETag. Legacy aliases are not workspace authorization.")
     public ResponseEntity<AssistantStateService.StateResponse> read() {
         return response(service.read());
     }
 
     @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
     @Operation(summary = "Atomically replace Assistant state",
-            description = "Complete State body; mandatory strong If-Match from GET. "
+            description = "Legacy only; blocked after historical import (409 HISTORY_READ_ONLY). "
+                    + "Complete State body; mandatory strong If-Match from GET. "
                     + "428 missing, 412 stale, 400 invalid JSON, 422 validation, 409 lifecycle conflict, 413 quota. "
                     + "History is append-only and workspace/default/archive rules are server-validated.")
     public ResponseEntity<AssistantStateService.StateResponse> replace(

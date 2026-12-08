@@ -8,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.ArrayList;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
@@ -19,6 +20,9 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.SystemMessage;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.MessageAggregator;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.ai.tool.ToolCallback;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.ai.mistralai.MistralAiChatModel;
 import org.springframework.ai.mistralai.MistralAiChatOptions;
@@ -66,6 +70,93 @@ public class MistralChat {
 
     public AiClient.Completion stream(UUID accountId, List<AiClient.Message> messages, Consumer<String> delta) {
         return generate(accountId, messages, false, delta);
+    }
+
+    /** Explicit tool loop: bounded calls, usage for every round, no automatic model-side execution. */
+    public AiClient.Completion tools(UUID accountId, List<AiClient.Message> messages, List<ToolCallback> tools,
+            Runnable guard, Consumer<Long> usage, Consumer<String> delta) {
+        List<org.springframework.ai.chat.messages.Message> history = new ArrayList<>(
+                prompt(require(accountId), messages, false).getInstructions());
+        Instant deadline = Instant.now().plusSeconds(180);
+        StringBuilder text = new StringBuilder();
+        int calls = 0;
+        long tokens = 0;
+        for (int round = 0; round < 6; round++) {
+            guard.run();
+            if (history.stream().mapToInt(message -> message.toString().length()).sum() > 96_000) {
+                throw new ExecutionFailure("CHAT_CONTEXT_LIMIT", false,
+                        "Contexte trop volumineux. Commencez un nouvel échange avec une demande plus ciblée.");
+            }
+            Duration remaining = Duration.between(Instant.now(), deadline);
+            if (remaining.isNegative() || remaining.isZero()) {
+                throw unavailable();
+            }
+            MistralCredentials.Credential credential = require(accountId);
+            List<ToolCallback> available = round == 0 ? tools.stream()
+                    .filter(tool -> !"propose_project_change".equals(tool.getToolDefinition().name())).toList() : tools;
+            MistralAiChatOptions options = MistralAiChatOptions.builder().model(credential.model())
+                    .maxTokens(4096).toolCallbacks(available)
+                    .toolChoice(round == 0 ? MistralAiApi.ChatCompletionRequest.ToolChoice.ANY
+                            : MistralAiApi.ChatCompletionRequest.ToolChoice.AUTO).build();
+            java.util.concurrent.atomic.AtomicReference<ChatResponse> finalChunk =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            Duration roundTimeout = timeout.compareTo(remaining) < 0 ? timeout : remaining;
+            try {
+                new MessageAggregator().aggregate(model(credential).stream(new Prompt(history, options)),
+                        finalChunk::set).timeout(roundTimeout)
+                        .takeUntilOther(Mono.delay(roundTimeout).flatMap(elapsed -> Mono.error(unavailable())))
+                        .onErrorMap(TimeoutException.class, failure -> unavailable())
+                        .doOnNext(chunk -> {
+                            if (chunk.getResult() != null) {
+                                String fragment = chunk.getResult().getOutput().getText();
+                                if (fragment != null && !fragment.isEmpty()) {
+                                    if (text.length() + fragment.length() > MAX_OUTPUT) {
+                                        throw new ExecutionFailure("AI_OUTPUT_TOO_LARGE", false,
+                                                "Réponse Mistral trop volumineuse.");
+                                    }
+                                    text.append(fragment);
+                                    delta.accept(fragment);
+                                }
+                            }
+                        }).blockLast();
+            } catch (RestClientException | WebClientException exception) {
+                throw providerFailure(exception);
+            }
+            ChatResponse response = finalChunk.get();
+            if (response == null || response.getResult() == null) {
+                throw unavailable();
+            }
+            Integer count = response.getMetadata().getUsage().getTotalTokens();
+            long consumed = count == null ? 0 : count;
+            usage.accept(consumed);
+            tokens += consumed;
+            AssistantMessage answer = response.getResult().getOutput();
+            String reason = response.getResult().getMetadata().getFinishReason();
+            if (!answer.hasToolCalls()) {
+                if (!"stop".equalsIgnoreCase(reason) || round == 0) {
+                    throw new ExecutionFailure("AI_INVALID_OUTPUT", false,
+                            "Le modèle n'a pas terminé une réponse appuyée sur les outils.");
+                }
+                return text.isEmpty() ? empty() : new AiClient.Completion(text.toString(), tokens);
+            }
+            if (!"tool_calls".equalsIgnoreCase(reason)) {
+                throw new ExecutionFailure("AI_OUTPUT_TRUNCATED", false, "Appel d'outil incomplet.");
+            }
+            history.add(answer);
+            List<ToolResponseMessage.ToolResponse> results = new ArrayList<>();
+            for (AssistantMessage.ToolCall call : answer.getToolCalls()) {
+                guard.run();
+                if (++calls > 12) {
+                    throw new ExecutionFailure("CHAT_TOOL_LIMIT", false, "Douze appels d'outils maximum par réponse.");
+                }
+                ToolCallback tool = available.stream().filter(candidate ->
+                        candidate.getToolDefinition().name().equals(call.name())).findFirst()
+                        .orElseThrow(() -> new ExecutionFailure("AI_INVALID_OUTPUT", false, "Outil inconnu."));
+                results.add(new ToolResponseMessage.ToolResponse(call.id(), call.name(), tool.call(call.arguments())));
+            }
+            history.add(ToolResponseMessage.builder().responses(results).build());
+        }
+        throw new ExecutionFailure("CHAT_TOOL_LIMIT", false, "Six tours d'outils maximum par réponse.");
     }
 
     private AiClient.Completion generate(UUID accountId, List<AiClient.Message> messages, boolean json,

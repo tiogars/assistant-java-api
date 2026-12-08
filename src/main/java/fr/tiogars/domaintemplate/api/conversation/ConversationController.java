@@ -34,13 +34,15 @@ public class ConversationController {
     private final Conversations conversations;
     private final Messages messages;
     private final QuickActions quickActions;
+    private final ChatScope scope;
 
     public ConversationController(Access access, Conversations conversations, Messages messages,
-            QuickActions quickActions) {
+            QuickActions quickActions, ChatScope scope) {
         this.access = access;
         this.conversations = conversations;
         this.messages = messages;
         this.quickActions = quickActions;
+        this.scope = scope;
     }
 
     @GetMapping("/conversations")
@@ -77,7 +79,14 @@ public class ConversationController {
             @RequestBody(required = false) JsonNode json) {
         Access.Actor actor = access.require(workspaceId, Access.EDITOR);
         long expected = Http.ifMatch(ifMatch);
-        Body body = Body.of(json, TITLE, SUBJECT);
+        Body body = Body.of(json, TITLE, SUBJECT, "context_project_ids");
+        if (body.has("context_project_ids")) {
+            if (body.has(TITLE) || body.has(SUBJECT)) {
+                throw ApiProblem.validation("", "INVALID", "Modifiez le contexte séparément du titre.");
+            }
+            return Http.ok(scope.change(workspaceId, conversationId, actor, expected,
+                    body.uuids("context_project_ids", ChatScope.MAX_ADDITIONAL_PROJECTS)));
+        }
         Map<String, Object> changes = new LinkedHashMap<>();
         if (body.has(TITLE)) {
             changes.put(TITLE, body.string(TITLE, 1, 200, true));

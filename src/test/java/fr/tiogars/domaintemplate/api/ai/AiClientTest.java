@@ -21,6 +21,8 @@ import com.sun.net.httpserver.HttpServer;
 import fr.tiogars.domaintemplate.api.execution.ExecutionFailure;
 import fr.tiogars.domaintemplate.api.support.ApiProblem;
 import tools.jackson.databind.ObjectMapper;
+import org.springframework.ai.tool.ToolCallback;
+import org.springframework.ai.tool.definition.ToolDefinition;
 
 class AiClientTest {
     private static final UUID ACCOUNT = UUID.randomUUID();
@@ -106,17 +108,80 @@ class AiClientTest {
                         () -> client.complete(ACCOUNT, List.of(new AiClient.Message("user", "Salut")), false)).code()));
     }
 
+    @Test
+    void toolLoopUsesNativeCallsAndAccountsForEveryRound() throws Exception {
+        AtomicInteger invoked = new AtomicInteger();
+        ToolCallback tool = lookup(invoked);
+        withResponse("/v1/chat/completions", 200, () -> calls.get() == 1 ? toolChunk() : CHUNK + END, client -> {
+            List<Long> usage = new ArrayList<>();
+            List<String> deltas = new ArrayList<>();
+            AiClient.Completion completion = client.tools(ACCOUNT, List.of(new AiClient.Message("user", "Mes notes ?")),
+                    List.of(tool), () -> { }, usage::add, deltas::add);
+            assertEquals(1, invoked.get());
+            assertEquals(2, calls.get());
+            assertEquals("Bonjour", completion.text());
+            assertEquals(2, usage.size());
+            assertEquals(9L, usage.getFirst());
+            assertTrue(request.get().contains("\"role\":\"tool\""), request.get());
+            assertTrue(request.get().contains("call-1"), request.get());
+            assertTrue(request.get().contains("document autorisé"), request.get());
+        });
+    }
+
+    @Test
+    void repeatingToolsCannotCreateAnUnboundedLoop() throws Exception {
+        AtomicInteger invoked = new AtomicInteger();
+        withStream(toolChunk(), client -> {
+            ExecutionFailure failure = assertThrows(ExecutionFailure.class, () -> client.tools(ACCOUNT,
+                    List.of(new AiClient.Message("user", "Liste")), List.of(lookup(invoked)),
+                    () -> { }, count -> { }, text -> { }));
+            assertEquals("CHAT_TOOL_LIMIT", failure.code());
+            assertEquals(6, calls.get());
+            assertEquals(6, invoked.get());
+        });
+    }
+
+    private static ToolCallback lookup(AtomicInteger invoked) {
+        return new ToolCallback() {
+            public ToolDefinition getToolDefinition() {
+                return ToolDefinition.builder().name("search_project_data").description("Recherche contrôlée")
+                        .inputSchema("{\"type\":\"object\",\"properties\":{}}").build();
+            }
+
+            public String call(String arguments) {
+                invoked.incrementAndGet();
+                return "{\"text\":\"document autorisé\"}";
+            }
+        };
+    }
+
+    private static String toolChunk() {
+        return """
+                data: {"id":"test","created":1,"model":"test-model","choices":[{"index":0,"delta":{"role":"assistant","tool_calls":[{"index":0,"id":"call-1","type":"function","function":{"name":"search_project_data","arguments":"{}"}}]}}]}
+
+                data: {"id":"test","created":1,"model":"test-model","choices":[{"index":0,"delta":{},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":5,"completion_tokens":4,"total_tokens":9}}
+
+                data: [DONE]
+
+                """;
+    }
+
     private void withStream(String body, java.util.function.Consumer<MistralChat> test) throws Exception {
         withResponse("/v1/chat/completions", 200, body, test);
     }
 
     private void withResponse(String path, int status, String body, java.util.function.Consumer<MistralChat> test)
             throws Exception {
+        withResponse(path, status, () -> body, test);
+    }
+
+    private void withResponse(String path, int status, java.util.function.Supplier<String> body,
+            java.util.function.Consumer<MistralChat> test) throws Exception {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         calls.set(0);
         server.createContext(path, exchange -> {
             calls.incrementAndGet();
-            byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+            byte[] bytes = body.get().getBytes(StandardCharsets.UTF_8);
             request.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
             authorization.set(exchange.getRequestHeaders().getFirst("Authorization"));
             exchange.getResponseHeaders().set("Content-Type", path.endsWith("models") || status != 200

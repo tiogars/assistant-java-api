@@ -12,6 +12,8 @@ import tools.jackson.databind.ObjectMapper;
 
 @Service
 public class AssistantStateService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private HistoricalWriteGuard historicalWriteGuard;
     static final int MAX_BYTES = 8 * 1024 * 1024;
     private final AssistantStateRepository repository;
     private final AssistantStateValidator validator;
@@ -36,6 +38,7 @@ public class AssistantStateService {
 
     @Transactional
     public StateResponse replace(long expectedVersion, JsonNode body) {
+        if (historicalWriteGuard != null) historicalWriteGuard.requireWritable();
         String payload = mapper.writeValueAsString(body);
         if (payload.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) {
             throw new AssistantProblem(413, "PAYLOAD_TOO_LARGE", "The state exceeds the 8 MiB storage limit.");

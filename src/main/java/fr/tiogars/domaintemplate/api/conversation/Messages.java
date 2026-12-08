@@ -31,7 +31,7 @@ public class Messages {
     public static final Set<String> ASSISTANT_ACTIONS = Set.of("summary", "presentation", "pdf", "diagram");
     static final String COLUMNS = """
             m.id, m.workspace_id, m.conversation_id, m.sequence_no, m.role, m.text, m.reply_to_id, m.created_by,
-            m.execution_id, m.sources, m.created_at, m.updated_at,
+            m.execution_id, m.sources, m.created_at, m.updated_at, m.context_version,
             CASE WHEN m.status IN ('queued', 'streaming') AND e.state IN ('failed', 'cancelled') THEN e.state
                  ELSE m.status END AS status,
             ARRAY(SELECT mf.file_id FROM message_file mf WHERE mf.message_id = m.id ORDER BY mf.file_id) AS file_ids
@@ -126,6 +126,14 @@ public class Messages {
         ObjectNode input = rows.mapper().createObjectNode();
         input.put("conversation_id", conversationId.toString());
         input.put("assistant_message_id", assistantMessage.toString());
+        input.put("context_version", Rows.number(conversation.get("context_version")));
+        List<UUID> projects = new ArrayList<>();
+        projects.add((UUID) conversation.get("project_id"));
+        projects.addAll(Rows.uuids(conversation.get("context_project_ids")));
+        jdbc.sql("""
+                UPDATE message SET context_version = :v, context_project_ids = CAST(:p AS uuid[])
+                WHERE id IN (:ids)""").param("v", conversation.get("context_version"))
+                .param("p", ChatScope.array(projects)).param("ids", List.of(userMessage, assistantMessage)).update();
         UUID execution = executions.enqueue(Executions.Request.of(workspaceId,
                 (UUID) conversation.get("project_id"), actor.accountId(), CHAT, "manual", input)
                 .forMessage(userMessage));
@@ -181,9 +189,10 @@ public class Messages {
     /** Completed messages of the conversation up to {@code sequence}, oldest first (at most {@code max}). */
     public List<Map<String, Object>> history(UUID conversationId, long sequence, int max) {
         List<Map<String, Object>> found = new ArrayList<>(jdbc.sql("""
-                SELECT role, text FROM message WHERE conversation_id = :c AND sequence_no <= :s
-                  AND status = 'completed' AND text <> ''
-                ORDER BY sequence_no DESC LIMIT :n""")
+                SELECT m.role, m.text FROM message m JOIN conversation c ON c.id = m.conversation_id
+                WHERE m.conversation_id = :c AND m.sequence_no <= :s AND m.context_version = c.context_version
+                  AND m.status = 'completed' AND m.text <> ''
+                ORDER BY m.sequence_no DESC LIMIT :n""")
                 .param("c", conversationId).param("s", sequence).param("n", max).query().listOfRows());
         java.util.Collections.reverse(found);
         return found;
@@ -206,9 +215,14 @@ public class Messages {
         view.put("text", row.get("text"));
         view.put("status", row.get("status"));
         view.put("sources", rows.json(row.get("sources")));
+        view.put("context_version", row.get("context_version"));
         view.put("file_ids", Rows.uuids(row.get("file_ids")));
         view.put("reply_to_id", row.get("reply_to_id"));
         view.put("execution_id", row.get("execution_id"));
+        view.put("proposal_ids", row.get("execution_id") == null ? List.of() : jdbc.sql("""
+                SELECT p.id FROM proposal p JOIN execution e ON e.id = p.execution_id
+                WHERE p.execution_id = :e AND e.requested_by = :a ORDER BY p.created_at, p.id""")
+                .param("e", row.get("execution_id")).param("a", actor.accountId()).query(UUID.class).list());
         view.put("created_at", Rows.instant(row.get("created_at")));
         boolean editor = actor.atLeast(Access.EDITOR);
         Set<String> actions = Set.of();

@@ -76,6 +76,12 @@ public class AiClient {
         return mistral.stream(accountId, messages, delta);
     }
 
+    public Completion tools(UUID accountId, List<Message> messages,
+            List<org.springframework.ai.tool.ToolCallback> tools, Runnable guard, Consumer<Long> usage,
+            Consumer<String> delta) {
+        return mistral.tools(accountId, messages, tools, guard, usage, delta);
+    }
+
     /** Speech to text through {@code /audio/transcriptions} (multipart). */
     public String transcribe(byte[] audio, String mediaType, String fileName) {
         if (!transcriptionConfigured()) {

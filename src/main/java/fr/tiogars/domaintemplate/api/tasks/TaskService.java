@@ -113,6 +113,7 @@ public class TaskService {
             JsonNode json) {
         Body body = Body.of(json, "name", "kind", "instructions", CONFIG, "enabled", SCHEDULE);
         Map<String, Object> task = load(workspaceId, taskId, true);
+        requireActiveProject(workspaceId, (UUID) task.get("project_id"), "project_id");
         long version = Rows.number(task.get("version"));
         if (version != expected) {
             throw Http.conflict(version);
@@ -241,6 +242,21 @@ public class TaskService {
 
     static Instant nextRun(boolean enabled, ScheduleCalculator.Schedule schedule, Instant now) {
         return enabled && schedule != null && schedule.enabled() ? ScheduleCalculator.next(schedule, now) : null;
+    }
+
+    public void validateProposal(JsonNode json, String existingKind, boolean create) {
+        Body body = Body.of(json, "name", "kind", "instructions", CONFIG, "enabled", SCHEDULE);
+        body.string("name", 1, 120, create);
+        String kind = body.choice("kind", KINDS, create);
+        if (existingKind != null && kind != null && !existingKind.equals(kind)) {
+            throw ApiProblem.validation("kind", "IMMUTABLE", "Le type d'une tâche ne peut pas être modifié.");
+        }
+        body.string("instructions", 0, 4000, false);
+        body.bool("enabled", false);
+        config(kind == null ? existingKind : kind, body.get(CONFIG));
+        if (body.has(SCHEDULE) && !body.isNull(SCHEDULE)) {
+            ScheduleCalculator.parse(body.get(SCHEDULE));
+        }
     }
 
     private void requireActiveProject(UUID workspaceId, UUID projectId, String path) {

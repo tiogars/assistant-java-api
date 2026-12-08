@@ -35,7 +35,7 @@ public class ProposalService {
     static final String COLUMNS = """
             id, workspace_id, project_id, execution_id, operation, target_note_id, base_version, patch, sources,
             rationale, confidence, state, reject_reason, reviewed_by, reviewed_at, result_note_id, result_version,
-            undone_at, created_at, expires_at""";
+            undone_at, created_at, expires_at, target_task_id, result_task_id, context_version, before_snapshot""";
     /** Proposals born from a conversation are only visible to the conversation author. */
     static final String VISIBLE = " AND NOT EXISTS (SELECT 1 FROM execution e WHERE e.id = proposal.execution_id"
             + " AND (e.source_message_id IS NOT NULL OR e.trigger = 'quick_action') AND e.requested_by <> :me)";
@@ -58,15 +58,17 @@ public class ProposalService {
     private final Executions executions;
     private final AiGate aiGate;
     private final Audit audit;
+    private final ChatProposals chatProposals;
 
     public ProposalService(JdbcClient jdbc, Rows rows, NoteStore notes, Executions executions, AiGate aiGate,
-            Audit audit) {
+            Audit audit, ChatProposals chatProposals) {
         this.jdbc = jdbc;
         this.rows = rows;
         this.notes = notes;
         this.executions = executions;
         this.aiGate = aiGate;
         this.audit = audit;
+        this.chatProposals = chatProposals;
     }
 
     /** {@code POST /notes/{id}/proposals}: queues the generation against the version named by If-Match. */
@@ -110,7 +112,7 @@ public class ProposalService {
         Map<String, Object> view = new LinkedHashMap<>();
         for (String column : List.of("id", "workspace_id", "project_id", "execution_id", "operation", TARGET,
                 "base_version", "rationale", "confidence", "reject_reason", "reviewed_by", "result_note_id",
-                RESULT_VERSION)) {
+                RESULT_VERSION, "target_task_id", "result_task_id", "context_version")) {
             view.put(column, row.get(column));
         }
         String state = effectiveState(row);
@@ -122,13 +124,21 @@ public class ProposalService {
         view.put("created_at", Rows.instant(row.get("created_at")));
         view.put("expires_at", Rows.instant(row.get("expires_at")));
         if (withDiff) {
-            view.put("diff", LineDiff.diff(baseText(row), patchText(rows.json(row.get("patch")))));
+            String operation = (String) row.get("operation");
+            JsonNode before = basePatch(row);
+            ObjectNode after = rows.mapper().createObjectNode();
+            before.properties().forEach(field -> after.set(field.getKey(), field.getValue()));
+            rows.json(row.get("patch")).properties().forEach(field -> after.set(field.getKey(), field.getValue()));
+            view.put("diff", LineDiff.diff(operation.endsWith("_task") ? before.toPrettyString() : patchText(before),
+                    "trash_note".equals(operation) ? "[Mise à la corbeille]"
+                            : operation.endsWith("_task") ? after.toPrettyString() : patchText(after)));
         }
         boolean pending = PENDING.equals(state);
         boolean update = UPDATE_NOTE.equals(row.get("operation"));
-        view.put("capabilities", Map.of("accept", canEdit && pending, "reject", canEdit && pending,
-                "regenerate", canEdit && update && !ACCEPTED.equals(state),
-                "undo", canEdit && ACCEPTED.equals(state) && row.get("undone_at") == null));
+        boolean noteOperation = Set.of("create_note", UPDATE_NOTE).contains(row.get("operation"));
+        view.put("capabilities", Map.of("accept", canEdit && pending && chatProposals.ready(row), "reject", canEdit && pending,
+                "regenerate", canEdit && update && row.get("context_version") == null && !ACCEPTED.equals(state),
+                "undo", canEdit && noteOperation && ACCEPTED.equals(state) && row.get("undone_at") == null));
         return view;
     }
 
@@ -136,12 +146,25 @@ public class ProposalService {
     public Map<String, Object> accept(UUID workspaceId, UUID proposalId, Access.Actor actor, JsonNode json) {
         Body body = Body.of(json, EXPECTED);
         Long expected = body.isNull(EXPECTED) ? null : body.integer(EXPECTED, 1, Long.MAX_VALUE, false);
+        chatProposals.lockContext(workspaceId, proposalId, actor.accountId());
         Map<String, Object> proposal = load(workspaceId, proposalId, actor.accountId(), true);
         String state = effectiveState(proposal);
         if (ACCEPTED.equals(state)) {
             return acceptance(proposal);
         }
         requirePending(proposal, state);
+        chatProposals.recheck(proposal, actor.accountId());
+        if (Set.of("trash_note", "create_task", "update_task").contains(proposal.get("operation"))) {
+            Map<String, Object> applied = chatProposals.apply(proposal, actor, expected);
+            jdbc.sql("""
+                    UPDATE proposal SET state = 'accepted', reviewed_by = :a, reviewed_at = now(),
+                      result_note_id = :n, result_task_id = :t, result_version = :v WHERE id = :id""")
+                    .param("a", actor.accountId()).param("n", applied.get("note_id"))
+                    .param("t", applied.get("task_id")).param("v", applied.get("result_version"))
+                    .param("id", proposalId).update();
+            audit.record(workspaceId, actor.accountId(), "proposal.accept", "proposal", proposalId, Map.of());
+            return acceptance(load(workspaceId, proposalId, actor.accountId(), false));
+        }
         JsonNode patch = rows.json(proposal.get("patch"));
         UUID noteId;
         long version;
@@ -154,7 +177,8 @@ public class ProposalService {
             Long current = currentVersion(workspaceId, noteId);
             if (current == null || current != base) {
                 markStale(proposalId);
-                throw new ApiProblem(409, "PROPOSAL_STALE", "La note a changé depuis la proposition ; régénérez-la.");
+                throw new ApiProblem(409, "PROPOSAL_STALE",
+                        "La ressource ou le contexte a changé ; demandez une nouvelle proposition.");
             }
             if (expected != base) {
                 throw Http.conflict(current);
@@ -162,11 +186,13 @@ public class ProposalService {
             NoteStore.NoteState before = notes.state(notes.load(workspaceId, noteId, true));
             version = notes.update(workspaceId, noteId, base, apply(before, patch), actor.accountId(), "ai",
                     proposalId);
-        } else {
+        } else if ("create_note".equals(proposal.get("operation"))) {
             NoteStore.NoteState empty = new NoteStore.NoteState((UUID) proposal.get("project_id"), null, null,
                     rows.mapper().createArrayNode(), List.of());
             noteId = notes.create(workspaceId, apply(empty, patch), actor.accountId(), "ai", proposalId);
             version = 1;
+        } else {
+            throw ApiProblem.invalidState("Opération de proposition inconnue.");
         }
         jdbc.sql("""
                 UPDATE proposal SET state = 'accepted', reviewed_by = :a, reviewed_at = now(), result_note_id = :n,
@@ -204,6 +230,9 @@ public class ProposalService {
         if (!UPDATE_NOTE.equals(proposal.get("operation")) || ACCEPTED.equals(state)) {
             throw ApiProblem.invalidState("Seule une proposition de modification non acceptée se régénère.");
         }
+        if (proposal.get("context_version") != null) {
+            throw ApiProblem.invalidState("Demandez une nouvelle proposition dans la discussion.");
+        }
         UUID noteId = (UUID) proposal.get(TARGET);
         Map<String, Object> note = notes.load(workspaceId, noteId, false);
         UUID execution = enqueue(workspaceId, (UUID) note.get("project_id"), noteId,
@@ -220,6 +249,10 @@ public class ProposalService {
         Body body = Body.of(json, EXPECTED);
         long expected = body.integer(EXPECTED, 1, Long.MAX_VALUE, true);
         Map<String, Object> proposal = load(workspaceId, proposalId, actor.accountId(), true);
+        if (!Set.of("create_note", UPDATE_NOTE).contains(proposal.get("operation"))) {
+            throw ApiProblem.invalidState("Utilisez la restauration de la ressource pour cette opération.");
+        }
+        chatProposals.recheck(proposal, actor.accountId());
         if (!ACCEPTED.equals(proposal.get(STATE)) || proposal.get("undone_at") != null) {
             throw ApiProblem.invalidState("Seule une proposition acceptée et non annulée peut être annulée.");
         }
@@ -269,6 +302,7 @@ public class ProposalService {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put(STATE, ACCEPTED);
         result.put(NOTE_ID, proposal.get("result_note_id"));
+        result.put("task_id", proposal.get("result_task_id"));
         result.put(RESULT_VERSION, proposal.get(RESULT_VERSION));
         result.put("proposal_id", proposal.get("id"));
         return result;
@@ -317,17 +351,24 @@ public class ProposalService {
                 (String) revision.get(TITLE), rows.json(revision.get(BLOCKS)), Rows.uuids(revision.get(TAG_IDS)));
     }
 
-    private String baseText(Map<String, Object> proposal) {
-        if (!UPDATE_NOTE.equals(proposal.get("operation"))) {
-            return "";
+    private JsonNode basePatch(Map<String, Object> proposal) {
+        if (((String) proposal.get("operation")).endsWith("_task")) {
+            return rows.json(proposal.get("before_snapshot"));
+        }
+        if (!Set.of(UPDATE_NOTE, "trash_note").contains(proposal.get("operation"))) {
+            return rows.mapper().createObjectNode();
         }
         return jdbc.sql("""
                 SELECT title, blocks FROM note_revision WHERE workspace_id = :w AND note_id = :n
                     AND revision_no = :v""")
                 .param("w", proposal.get("workspace_id")).param("n", proposal.get(TARGET))
                 .param("v", proposal.get("base_version")).query().listOfRows().stream().findFirst()
-                .map(revision -> text((String) revision.get(TITLE), rows.json(revision.get(BLOCKS))))
-                .orElse("");
+                .map(revision -> {
+                    ObjectNode before = rows.mapper().createObjectNode();
+                    before.put(TITLE, (String) revision.get(TITLE));
+                    before.set(BLOCKS, rows.json(revision.get(BLOCKS)));
+                    return before;
+                }).orElse(rows.mapper().createObjectNode());
     }
 
     private String patchText(JsonNode patch) {

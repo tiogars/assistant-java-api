@@ -58,7 +58,7 @@ public class ConversationController {
         Access.Actor actor = access.require(workspaceId, Access.EDITOR);
         Body body = Body.of(json, "project_id", TITLE, SUBJECT);
         UUID projectId = body.uuid("project_id", false);
-        String title = body.string(TITLE, 1, 200, true);
+        String title = body.string(TITLE, 0, 200, false);
         String subject = body.string(SUBJECT, 1, 80, false);
         Map<String, Object> created = conversations.create(workspaceId, actor, projectId, title, subject);
         return Http.created("/api/v1/workspaces/" + workspaceId + "/conversations/" + created.get("id"), created);

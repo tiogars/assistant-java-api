@@ -173,6 +173,43 @@ class MistralCredentialsApiTest extends ApiIntegrationTest {
         verify(chat).stream(eq(accountId()), any(), any());
     }
 
+    @Test
+    void namesAnUntitledConversationOnceTheSubjectIsUnderstood() throws Exception {
+        UUID workspace = freshWorkspace();
+        Response created = call("POST", w(workspace) + "/conversations", "{}");
+        assertEquals(201, created.status(), created.raw().body());
+        assertEquals("Nouvelle discussion", created.json().get("title").asString());
+        assertTrue(created.json().get("title_pending").booleanValue());
+        String conversation = created.json().get("id").asString();
+        String messages = w(workspace) + "/conversations/" + conversation + "/messages";
+        call("GET", ROUTE, null);
+        call("PUT", ROUTE, SETTINGS, "\"1\"");
+        allowAi(workspace, "2026-01");
+        doAnswer(invocation -> new AiClient.Completion("Réponse", 5)).when(chat).stream(eq(accountId()), any(),
+                any());
+        doAnswer(invocation -> {
+            List<AiClient.Message> prompt = invocation.getArgument(1);
+            return prompt.getLast().content().contains("tarte")
+                    ? new AiClient.Completion("{\"title\":\"« Recette de la tarte aux pommes. »\"}", 3)
+                    : new AiClient.Completion("{\"title\":\"\"}", 2);
+        }).when(chat).complete(eq(accountId()), any(), eq(true));
+        Response hello = call("POST", messages, "{\"text\":\"Bonjour\"}");
+        assertTrue(worker.run(UUID.fromString(hello.json().get("execution").get("id").asString())));
+        JsonNode unclear = call("GET", w(workspace) + "/conversations/" + conversation, null).json();
+        assertEquals("Nouvelle discussion", unclear.get("title").asString());
+        assertTrue(unclear.get("title_pending").booleanValue());
+        Response topic = call("POST", messages, "{\"text\":\"Comment réussir une tarte aux pommes ?\"}");
+        assertTrue(worker.run(UUID.fromString(topic.json().get("execution").get("id").asString())));
+        JsonNode named = call("GET", w(workspace) + "/conversations/" + conversation, null).json();
+        assertEquals("Recette de la tarte aux pommes", named.get("title").asString());
+        assertFalse(named.get("title_pending").booleanValue());
+        Response again = call("POST", messages, "{\"text\":\"Et la pâte ?\"}");
+        assertTrue(worker.run(UUID.fromString(again.json().get("execution").get("id").asString())));
+        verify(chat, times(2)).complete(eq(accountId()), any(), eq(true));
+        assertFalse(call("POST", w(workspace) + "/conversations", "{\"title\":\"Nommée\"}").json()
+                .get("title_pending").booleanValue());
+    }
+
     private void insertMessage(UUID workspace, UUID conversation, int sequence, String text, String status) {
         jdbc.update("INSERT INTO message (id, workspace_id, conversation_id, sequence_no, role, text, status) "
                 + "VALUES (?, ?, ?, ?, 'user', ?, ?)", UUID.randomUUID(), workspace, conversation, sequence, text,

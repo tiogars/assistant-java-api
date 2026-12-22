@@ -20,7 +20,7 @@
         <java.version>25</java.version>
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <maven.checkstyle.version>3.6.0</maven.checkstyle.version>
-        <jacoco.version>0.8.14</jacoco.version>
+        <jacoco.version>0.8.16</jacoco.version>
         <maven.javadoc.version>3.12.0</maven.javadoc.version>
         <maven.jxr.version>3.3.0</maven.jxr.version>
         <maven.pmd.version>3.28.0</maven.pmd.version>
